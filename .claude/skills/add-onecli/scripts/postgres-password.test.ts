@@ -316,6 +316,20 @@ describe('rotateDefaultPassword (existing installs)', () => {
     for (const call of docker.calls) expect(JSON.stringify(call)).not.toContain(password);
   });
 
+  it('keeps a docker-compose.override.yml in every compose call, so recreating the stack keeps local additions', () => {
+    // An explicit -f stops compose auto-loading the override, which holds the operator's local additions.
+    const paths = tempPaths(env);
+    const override = path.join(path.dirname(paths.composeFile), 'docker-compose.override.yml');
+    fs.writeFileSync(override, 'services: {}\n');
+    const docker = fakeDocker(paths);
+    expect(rotateDefaultPassword(paths, docker.exec)).toEqual({ status: 'rotated' });
+    const composeCalls = docker.calls.filter((c) => c.args[1] === 'compose');
+    expect(composeCalls.length).toBeGreaterThan(0);
+    for (const call of composeCalls) {
+      expect(call.args.slice(6, 10)).toEqual(['-f', paths.composeFile, '-f', override]);
+    }
+  });
+
   it('moves a macOS install, whose app started before setup saved ONECLI_VERSION in .env', () => {
     // compose config now has .env's ONECLI_VERSION and ONECLI_BIND_HOST, plus a port saved as
     // docs/onecli-upgrades.md says; the running app has none of them.

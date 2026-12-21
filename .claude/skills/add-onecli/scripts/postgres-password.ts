@@ -103,10 +103,28 @@ export function verifierMatches(verifier: string, password: string, role: string
   return false;
 }
 
+/**
+ * `-f` arguments for the OneCLI stack. An explicit `-f` turns off compose's
+ * auto-loading of `docker-compose.override.yml`, so name it too when present;
+ * otherwise recreating the stack would drop the operator's local additions.
+ */
+export function composeFileArgs(composeFile: string): string[] {
+  const override = path.join(path.dirname(composeFile), 'docker-compose.override.yml');
+  return ['-f', composeFile, ...(fs.existsSync(override) ? ['-f', override] : [])];
+}
+
 // Pin the project directory so compose reads ~/.onecli/.env, whatever the caller's cwd.
 function compose(exec: Exec, paths: Paths, args: string[]): string {
   const dir = path.dirname(paths.composeFile);
-  return exec('docker', ['compose', '-p', PROJECT, '--project-directory', dir, '-f', paths.composeFile, ...args]);
+  return exec('docker', [
+    'compose',
+    '-p',
+    PROJECT,
+    '--project-directory',
+    dir,
+    ...composeFileArgs(paths.composeFile),
+    ...args,
+  ]);
 }
 
 function postgresContainer(exec: Exec, all: boolean): string | null {

@@ -20,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 
 import { log } from '../../../../src/log.js';
 import { emitStatus } from '../../../../setup/status.js';
-import { REFUSED_HINT, rotateDefaultPassword, seedPassword } from './postgres-password.js';
+import { REFUSED_HINT, composeFileArgs, rotateDefaultPassword, seedPassword } from './postgres-password.js';
 import { login } from './secret-input.js';
 
 const LOCAL_BIN = path.join(os.homedir(), '.local', 'bin');
@@ -220,7 +220,7 @@ function ensureLocalGatewayHostAccess(): void {
   const next = withLinuxHostGateway(current);
   if (next === current) return;
   fs.writeFileSync(composeFile, next);
-  execFileSync('docker', ['compose', '-f', composeFile, 'up', '-d', 'onecli'], {
+  execFileSync('docker', ['compose', ...composeFileArgs(composeFile), 'up', '-d', 'onecli'], {
     cwd: path.dirname(composeFile),
     stdio: 'ignore',
   });
