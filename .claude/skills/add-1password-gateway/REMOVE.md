@@ -5,10 +5,13 @@ or `add-1password-gateway-instance/REMOVE.md`), then detach any group still atta
 (`ncl op-gateway list --group <id>`), and take op-connect down
 (`op-gateway/scripts/connect-up.sh down`).
 
-## 1. Revert the core edits
+## 1. Drop the group-delete trigger
+
+The module's trigger on `agent_groups` reads its tables; drop it before anything else so
+`ncl groups delete` keeps working once the module is gone.
 
 ```bash
-git apply --reverse .claude/skills/add-1password-gateway/payload/core.patch
+pnpm exec tsx scripts/q.ts data/v2.db "DROP TRIGGER IF EXISTS op_gateway_group_deleted"
 ```
 
 ## 2. Remove the two import lines
@@ -29,8 +32,10 @@ rm -rf op-gateway src/modules/op-gateway docs/op-gateway-db.md \
 ## 4. Leftover state
 
 The central-DB tables (`op_gateway_attachments`, `secret_grants`, `op_gateway_instance_events`,
-`op_gateway_connect_tokens`) stay; they are empty once every group is detached and can be
-dropped by hand. `~/.config/nanoclaw/op-gateway-instances.json`, `data/op-gateway-*` and
+`op_gateway_connect_tokens`, `op_gateway_released`) stay; they are empty once every group is
+detached and can be dropped by hand. `op_gateway_released` lists any OneCLI bearer secret of
+a deleted group the sweep had not yet removed; delete those secrets in OneCLI first.
+`~/.config/nanoclaw/op-gateway-instances.json`, `data/op-gateway-*` and
 `data/op-connect` hold no secret after teardown; delete them.
 
 The read-only allowed root this skill added for `mounts/` stays in

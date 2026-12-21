@@ -160,22 +160,23 @@ approval. `op://<vault>/<item>/<field>` (or `.../<section>/<field>`) grants one 
 a field and an item grant on the same item can coexist. Restart the group after `attach`
 so its container gets the shim.
 
-The host sweep reads each instance's status file and tells the operator once when a
+Every 10 s the op-gateway sweep reads each instance's status file and tells the operator once when a
 granted item is renamed, needs a re-grant, or the policy fails to load (`list`
 shows `renamed_to` for a renamed grant). Revoke and grant again to fix either drift
 state.
 
-`ncl groups delete` on an attached group drops its grants and attachment in the same
-transaction, then removes it from the policy (op-gateway rejects the bearer at its next
-reload, within a second) and deletes its OneCLI secret. A OneCLI failure there, or in
-`detach` or `rotate-bearer`, comes back as a warning naming the leftover secret id;
-the group is deleted regardless. If the policy itself cannot be rewritten, delete and
-`detach` still remove the OneCLI secret and warn that op-gateway may accept the bearer
+`ncl groups delete` on an attached group drops its grants and attachment with the group
+(the tables cascade) and records its bearer secret for cleanup. Within about 10 s the sweep
+removes it from the policy (op-gateway rejects the bearer at its next reload, within a
+second) and deletes its OneCLI secret; if either step fails, the operator gets one notice
+and the sweep keeps retrying. A OneCLI failure in `detach` or `rotate-bearer` comes back
+as a warning naming the leftover secret id. If the policy cannot be rewritten, `detach`
+still removes the OneCLI secret and warn that op-gateway may accept the bearer
 until the policy is fixed; `rotate-bearer` instead fails and keeps the old bearer.
 A bare `--expires` date is midnight in the install timezone.
 
 Run `record-token` each time an instance's Connect token is issued or replaced. The
-host sweep sends the operator one reminder from 10 days before it expires (or once it
+sweep sends the operator one reminder from 10 days before it expires (or once it
 has expired); recording again re-arms it.
 
 `op-gateway/scripts/connect-token.sh <n>` mints the Connect token and stores it in OneCLI; the table below is what it does, for wiring by hand.

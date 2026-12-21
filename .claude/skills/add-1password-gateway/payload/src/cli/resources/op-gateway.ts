@@ -11,12 +11,12 @@
  * item (`op://<vault>/<item>[/<field>]`, by UUID or by name). A grant is
  * written to the policy as pending; op-gateway resolves it and reports the
  * outcome in status.json, which grant waits for (up to OP_GATEWAY_STATUS_WAIT_MS)
- * and list and the host sweep pick up later, along with drift (an item
+ * and list and the module sweep pick up later, along with drift (an item
  * renamed, or deleted and recreated).
  *
  * rotate-bearer replaces a group's bearer in place; remove-instance
  * unregisters an instance no group uses; record-token records when an
- * instance's Connect token expires, for the host sweep's reminder.
+ * instance's Connect token expires, for the sweep's reminder.
  */
 import crypto from 'crypto';
 
@@ -51,6 +51,7 @@ import {
 import { parseZonedToUtc } from '../../timezone.js';
 import { registerResource } from '../crud.js';
 import type { CallerContext } from '../frame.js';
+import { GROUP_SCOPE_RESOURCES } from '../registry.js';
 
 const SHIM_CONTAINER_PATH = 'op-gateway';
 
@@ -505,3 +506,7 @@ registerResource({
     },
   },
 });
+
+// An agent may use `ncl op-gateway` at cli_scope group: list is open (its own
+// group only); the write verbs are approval-gated or operator-only.
+GROUP_SCOPE_RESOURCES.add('op-gateway');

@@ -8,7 +8,7 @@ One row per agent group attached to an op-gateway instance (a group has 0 or 1).
 
 ```sql
 CREATE TABLE op_gateway_attachments (
-  agent_group_id   TEXT PRIMARY KEY REFERENCES agent_groups(id),
+  agent_group_id   TEXT PRIMARY KEY REFERENCES agent_groups(id) ON DELETE CASCADE,
   instance_name    TEXT NOT NULL,
   bearer_sha256    TEXT NOT NULL,
   onecli_secret_id TEXT NOT NULL,
@@ -26,7 +26,7 @@ One row per 1Password item granted to an agent group through its op-gateway inst
 ```sql
 CREATE TABLE secret_grants (
   id                  TEXT PRIMARY KEY,
-  agent_group_id      TEXT NOT NULL REFERENCES agent_groups(id),
+  agent_group_id      TEXT NOT NULL REFERENCES agent_groups(id) ON DELETE CASCADE,
   instance_name       TEXT NOT NULL,
   ref                 TEXT NOT NULL,
   vault_uuid          TEXT,
@@ -43,7 +43,7 @@ CREATE TABLE secret_grants (
 ```
 
 - Access layer: `src/modules/op-gateway/store.ts`
-- **Readers/writers:** `src/cli/resources/op-gateway.ts` (`ncl op-gateway grant` / `revoke` / `list`; `detach` removes the group's rows; `ncl groups delete` removes them in its cascade); resolution and drift are read from op-gateway's `status.json` by `src/modules/op-gateway/status.ts` and applied by `src/modules/op-gateway/sync.ts` (from `list`, `grant` and the host sweep).
+- **Readers/writers:** `src/cli/resources/op-gateway.ts` (`ncl op-gateway grant` / `revoke` / `list`; `detach` removes the group's rows; `ncl groups delete` removes them by cascade); resolution and drift are read from op-gateway's `status.json` by `src/modules/op-gateway/status.ts` and applied by `src/modules/op-gateway/sync.ts` (from `list`, `grant` and the module sweep in `src/modules/op-gateway/sweep.ts`).
 
 ### 1.21 `op_gateway_instance_events`
 
@@ -57,7 +57,7 @@ CREATE TABLE op_gateway_instance_events (
 ```
 
 - Access layer: `src/modules/op-gateway/store.ts`
-- **Readers/writers:** `src/modules/op-gateway/sync.ts` (host sweep singleton `singleton:op-gateway-status`).
+- **Readers/writers:** `src/modules/op-gateway/sync.ts` (the module sweep, every 10 s).
 
 ### 1.22 `op_gateway_connect_tokens`
 
@@ -74,5 +74,22 @@ CREATE TABLE op_gateway_connect_tokens (
 ```
 
 - Access layer: `src/modules/op-gateway/store.ts`
-- **Readers/writers:** `src/cli/resources/op-gateway.ts` (`record-token`, `remove-instance`); `src/modules/op-gateway/sync.ts` (host sweep: sends due reminders, sets `reminded_at`).
+- **Readers/writers:** `src/cli/resources/op-gateway.ts` (`record-token`, `remove-instance`); `src/modules/op-gateway/sync.ts` (module sweep: sends due reminders, sets `reminded_at`).
 
+### 1.23 `op_gateway_released`
+
+One row per OneCLI bearer secret whose agent group was deleted while attached. The trigger `op_gateway_group_deleted` (BEFORE DELETE ON `agent_groups`) copies the attachment here before the cascade removes it; the module sweep then re-renders the instance policy, deletes the secret (setting `secret_deleted_at`), and deletes the row. `notified_at` marks the one operator notice sent if a step fails.
+
+```sql
+CREATE TABLE op_gateway_released (
+  onecli_secret_id  TEXT PRIMARY KEY,
+  agent_group_id    TEXT NOT NULL,
+  instance_name     TEXT NOT NULL,
+  released_at       TEXT NOT NULL,
+  secret_deleted_at TEXT,
+  notified_at       TEXT
+);
+```
+
+- Access layer: `src/modules/op-gateway/store.ts`
+- **Readers/writers:** the trigger (insert); `src/modules/op-gateway/released.ts` (module sweep).

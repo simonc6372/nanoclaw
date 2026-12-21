@@ -21,7 +21,6 @@ vi.mock('../../config.js', async () => {
   return {
     ...actual,
     DATA_DIR: '/tmp/nanoclaw-test-op-gateway-sweep/data',
-    OP_GATEWAY_INSTANCES_PATH: '/tmp/nanoclaw-test-op-gateway-sweep/op-gateway-instances.json',
   };
 });
 
@@ -40,10 +39,12 @@ import { closeDb, createAgentGroup, initTestDb, runMigrations } from '../../db/i
 import { setDeliveryAdapter } from '../../delivery.js';
 import { grantRole } from '../permissions/db/user-roles.js';
 import { createUser } from '../permissions/db/users.js';
-import { loadInstances } from './instances.js';
+import { loadInstances, setInstancesPathForTests } from './instances.js';
 import { renderPolicy } from './policy.js';
 import { deleteAttachment, insertAttachment, insertGrant, type Grant } from './store.js';
 import { sweepOpGatewayStatus } from './sync.js';
+
+setInstancesPathForTests(path.join(TEST_DIR, 'op-gateway-instances.json'));
 
 const now = () => new Date().toISOString();
 const GID = 'ag-alpha';

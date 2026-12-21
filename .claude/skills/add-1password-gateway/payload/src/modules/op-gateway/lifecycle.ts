@@ -1,9 +1,9 @@
 /**
  * What has to happen after a group's op-gateway attachment rows are gone — on
- * `ncl op-gateway detach` and on `ncl groups delete` alike.
+ * `ncl op-gateway detach`. (`ncl groups delete` is handled by the cascade and
+ * the module sweep in released.ts.)
  *
- * The caller deletes the attachment and grant rows first (delete does it
- * inside its cascade transaction). Then, in this order:
+ * The caller deletes the attachment and grant rows first. Then, in this order:
  *
  *   1. the instance policy is re-rendered without the group, so op-gateway
  *      rejects its bearer on its next reload (it polls every second);

@@ -225,3 +225,29 @@ export async function markConnectTokenReminded(instanceName: string, at: string)
 export async function deleteConnectToken(instanceName: string): Promise<void> {
   await getDb().run('DELETE FROM op_gateway_connect_tokens WHERE instance_name = ?', instanceName);
 }
+
+/** A deleted group's leftovers outside the DB; see op_gateway_released in ./db/migrations.ts. */
+export interface Released {
+  onecli_secret_id: string;
+  agent_group_id: string;
+  instance_name: string;
+  released_at: string;
+  secret_deleted_at: string | null;
+  notified_at: string | null;
+}
+
+export async function listReleased(): Promise<Released[]> {
+  return getDb().all<Released>('SELECT * FROM op_gateway_released ORDER BY released_at, onecli_secret_id');
+}
+
+export async function markReleasedSecretDeleted(secretId: string, at: string): Promise<void> {
+  await getDb().run('UPDATE op_gateway_released SET secret_deleted_at = ? WHERE onecli_secret_id = ?', at, secretId);
+}
+
+export async function markReleasedNotified(secretId: string, at: string): Promise<void> {
+  await getDb().run('UPDATE op_gateway_released SET notified_at = ? WHERE onecli_secret_id = ?', at, secretId);
+}
+
+export async function deleteReleased(secretId: string): Promise<void> {
+  await getDb().run('DELETE FROM op_gateway_released WHERE onecli_secret_id = ?', secretId);
+}

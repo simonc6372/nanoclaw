@@ -140,9 +140,12 @@ payload/src/modules/op-gateway/lifecycle.ts -> src/modules/op-gateway/lifecycle.
 payload/src/modules/op-gateway/onecli.ts -> src/modules/op-gateway/onecli.ts
 payload/src/modules/op-gateway/pins.test.ts -> src/modules/op-gateway/pins.test.ts
 payload/src/modules/op-gateway/policy.ts -> src/modules/op-gateway/policy.ts
+payload/src/modules/op-gateway/released.ts -> src/modules/op-gateway/released.ts
 payload/src/modules/op-gateway/status.ts -> src/modules/op-gateway/status.ts
 payload/src/modules/op-gateway/store.ts -> src/modules/op-gateway/store.ts
+payload/src/modules/op-gateway/sweep-timer.test.ts -> src/modules/op-gateway/sweep-timer.test.ts
 payload/src/modules/op-gateway/sweep.test.ts -> src/modules/op-gateway/sweep.test.ts
+payload/src/modules/op-gateway/sweep.ts -> src/modules/op-gateway/sweep.ts
 payload/src/modules/op-gateway/sync.ts -> src/modules/op-gateway/sync.ts
 ```
 
@@ -167,23 +170,15 @@ op-gateway/scripts/allow-shim-mount.sh
 and grants API — creating a group's bearer, storing an instance's Connect token, attaching
 each to one agent. It builds on `/add-onecli`'s `onecli.ts` and is not part of it.
 
-## Core edits
+## Register the module
 
-The gateway reaches into five existing files. `payload/core.patch` holds all the edits:
+The skill edits no existing NanoClaw file. Its tables reference `agent_groups` with
+`ON DELETE CASCADE`, so core's `ncl groups delete` drops a group's attachment and grants
+unchanged; the module's own sweep (every 10 s, started from `onHostStart`) then removes
+the group from its instance's policy and deletes its OneCLI bearer secret. The resource
+adds `op-gateway` to `GROUP_SCOPE_RESOURCES` itself.
 
-- `src/cli/registry.ts`: `op-gateway` joins the resources an agent may use at `cli_scope: group`.
-- `src/cli/resources/groups.ts`: `ncl groups delete` also drops the group's attachment and
-  grants and deletes its OneCLI bearer secret.
-- `src/config.ts`: the path of the instance registry, `~/.config/nanoclaw/op-gateway-instances.json`.
-- `src/reconcile.ts`, `src/host-sweep.ts`, `src/reconcile-queue.test.ts`: a
-  `singleton:op-gateway-status` sweep that copies each instance's `status.json` into the
-  database and notifies the operator of drift, once.
-
-```nc:run effect:external
-bash .claude/skills/add-1password-gateway/scripts/apply-core-patch.sh
-```
-
-Two import lines register the module (its migrations) and the `ncl op-gateway` resource.
+Two import lines register the module (its migrations and sweep) and the `ncl op-gateway` resource.
 
 ```nc:append to:src/modules/index.ts
 import './op-gateway/index.js';

@@ -1,6 +1,6 @@
 /**
  * The op-gateway instance registry: which op-gateway services NanoClaw renders
- * policy files for. Operators edit OP_GATEWAY_INSTANCES_PATH by hand; NanoClaw
+ * policy files for. Operators edit the registry file (OP_GATEWAY_INSTANCES_PATH) by hand; NanoClaw
  * never starts or stops op-gateway itself.
  *
  *   { "instances": [ { "name": "main", "hostname": "op-gateway", "vaults": ["<uuid>", "<name>"],
@@ -12,9 +12,28 @@
  * mounted read-only into attached groups.
  */
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
-import { OP_GATEWAY_INSTANCES_PATH } from '../../config.js';
+/**
+ * Outside the project root like the mount allowlist: it names host paths. The
+ * instance scripts (op-gateway/scripts) write the same file.
+ */
+export const OP_GATEWAY_INSTANCES_PATH = path.join(
+  process.env.HOME || os.homedir(),
+  '.config',
+  'nanoclaw',
+  'op-gateway-instances.json',
+);
+
+let pathForTests: string | undefined;
+
+/** Points the registry at another file; undefined restores the default. */
+export function setInstancesPathForTests(p: string | undefined): void {
+  pathForTests = p;
+}
+
+const registryPath = () => pathForTests ?? OP_GATEWAY_INSTANCES_PATH;
 
 export interface OpGatewayInstance {
   name: string;
@@ -31,18 +50,18 @@ const HOST_RE = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/i;
 export function loadInstances(): OpGatewayInstance[] {
   let raw: string;
   try {
-    raw = fs.readFileSync(OP_GATEWAY_INSTANCES_PATH, 'utf8');
+    raw = fs.readFileSync(registryPath(), 'utf8');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw e;
   }
   const parsed = JSON.parse(raw) as { instances?: unknown };
-  if (!Array.isArray(parsed.instances)) throw new Error(`${OP_GATEWAY_INSTANCES_PATH}: "instances" must be a list`);
+  if (!Array.isArray(parsed.instances)) throw new Error(`${registryPath()}: "instances" must be a list`);
   return parsed.instances.map((entry, i) => validate(entry, i));
 }
 
 function validate(entry: unknown, i: number): OpGatewayInstance {
-  const where = `${OP_GATEWAY_INSTANCES_PATH}: instances[${i}]`;
+  const where = `${registryPath()}: instances[${i}]`;
   const e = (entry ?? {}) as Record<string, unknown>;
   const str = (key: string): string => {
     const v = e[key];
@@ -79,7 +98,7 @@ export function findInstance(name: string): OpGatewayInstance | undefined {
 
 export function getInstance(name: string): OpGatewayInstance {
   const found = findInstance(name);
-  if (!found) throw new Error(`unknown op-gateway instance: ${name} (registered in ${OP_GATEWAY_INSTANCES_PATH})`);
+  if (!found) throw new Error(`unknown op-gateway instance: ${name} (registered in ${registryPath()})`);
   return found;
 }
 
@@ -90,12 +109,12 @@ export function getInstance(name: string): OpGatewayInstance {
  */
 export function removeInstance(name: string): void {
   getInstance(name); // validates the registry and the name
-  const raw = fs.readFileSync(OP_GATEWAY_INSTANCES_PATH, 'utf8');
+  const raw = fs.readFileSync(registryPath(), 'utf8');
   const parsed = JSON.parse(raw) as { instances: Array<{ name?: unknown }> };
   parsed.instances = parsed.instances.filter((e) => e?.name !== name);
-  const mode = fs.statSync(OP_GATEWAY_INSTANCES_PATH).mode & 0o777;
-  const tmp = `${OP_GATEWAY_INSTANCES_PATH}.${process.pid}.tmp`;
+  const mode = fs.statSync(registryPath()).mode & 0o777;
+  const tmp = `${registryPath()}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(parsed, null, 2) + '\n', { mode });
   fs.chmodSync(tmp, mode); // writeFileSync's mode is filtered by the umask
-  fs.renameSync(tmp, OP_GATEWAY_INSTANCES_PATH);
+  fs.renameSync(tmp, registryPath());
 }

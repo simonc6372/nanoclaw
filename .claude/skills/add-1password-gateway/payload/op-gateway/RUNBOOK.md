@@ -220,7 +220,8 @@ No restart is needed.
 
 Per group: `ncl op-gateway detach --group <id>` (drops its grants, its bearer secret and
 the shim mount), remove the op-gateway block from its `instructions.prepend.md`, and
-restart it. `ncl groups delete` does the same cleanup on its own.
+restart it. `ncl groups delete` drops the group's rows itself; the module's sweep removes it
+from the policy and deletes its bearer secret within about 10 s.
 
 Per instance, in this order:
 
@@ -260,7 +261,7 @@ bearer.
 
 Written by op-gateway only. `load.ok` is `false`, with `load.error`, when the policy
 can't be parsed or its file or directory is group- or world-writable; op-gateway keeps the
-last good policy (or starts with none) and the host sweep tells the operator once. Each
+last good policy (or starts with none) and the op-gateway sweep tells the operator once. Each
 grant entry carries the `state` above plus its UUIDs and current names.
 
 ### Audit lines: `docker logs op-gateway-<n>`

@@ -16,6 +16,14 @@ vi.mock('../../modules/approvals/index.js', () => ({
   requestApproval: approvals.requestApproval,
 }));
 
+const notices = vi.hoisted(() => [] as string[]);
+vi.mock('../../modules/approvals/operator-notice.js', () => ({
+  notifyOperator: vi.fn(async (_group: string | null, text: string) => {
+    notices.push(text);
+    return { delivered: true };
+  }),
+}));
+
 vi.mock('../../container-runner.js', () => ({
   wakeContainer: vi.fn().mockResolvedValue(undefined),
   isContainerRunning: vi.fn().mockReturnValue(false),
@@ -33,7 +41,6 @@ vi.mock('../../config.js', async () => {
   return {
     ...actual,
     DATA_DIR: '/tmp/nanoclaw-test-cli-op-gateway/data',
-    OP_GATEWAY_INSTANCES_PATH: '/tmp/nanoclaw-test-cli-op-gateway/op-gateway-instances.json',
   };
 });
 
@@ -41,14 +48,18 @@ import { closeDb, createAgentGroup, getDb, initTestDb, runMigrations } from '../
 import { ensureContainerConfig, getContainerConfig } from '../../db/container-configs.js';
 import { createSession } from '../../db/sessions.js';
 import { setOneCliFetchForTests } from '../../modules/op-gateway/onecli.js';
+import { sweepReleased } from '../../modules/op-gateway/released.js';
 import { TIMEZONE } from '../../config.js';
 import { parseZonedToUtc } from '../../timezone.js';
 import { dispatch } from '../dispatch.js';
 import type { CallerContext, ResponseFrame } from '../frame.js';
 import './op-gateway.js';
 import '../../modules/op-gateway/db/migrations.js'; // the module's tables, registered as the barrel would
-// Side-effect import: registers groups-delete, which detaches the group from op-gateway.
+// Side-effect import: core's groups-delete, unchanged; the cascade and ../../modules/op-gateway/released.ts do the rest.
 import './groups.js';
+import { setInstancesPathForTests } from '../../modules/op-gateway/instances.js';
+
+setInstancesPathForTests(path.join(TEST_DIR, 'op-gateway-instances.json'));
 
 const GID = 'ag-alpha';
 const OTHER = 'ag-beta';
@@ -167,6 +178,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  notices.length = 0;
   setOneCliFetchForTests(undefined);
   await closeDb();
   if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
@@ -654,66 +666,95 @@ describe('ncl groups delete on an attached group', () => {
     stopGate = undefined;
   }
 
-  it('drops the rows in the cascade, then cuts op-gateway access, then removes the OneCLI secret', async () => {
+  const released = async () =>
+    getDb().all<{ onecli_secret_id: string; notified_at: string | null }>('SELECT * FROM op_gateway_released');
+
+  it('succeeds unchanged: the cascade drops the rows and records the leftovers', async () => {
     await attachWithGrant();
+    const before = onecli.calls.length;
+    const res = data<{ deleted: string; warnings?: string[] }>(await run('groups-delete', { id: GID }));
+    expect(res.deleted).toBe(GID);
+    expect(res.warnings).toBeUndefined();
+    expect(await rowCount('op_gateway_attachments')).toBe(0);
+    expect(await rowCount('secret_grants')).toBe(0);
+    expect(await rowCount('op_gateway_attachments', OTHER)).toBe(1);
+    expect(onecli.calls.length).toBe(before); // no network inside the delete
+    expect((await released()).map((r) => r.onecli_secret_id)).toEqual(['sec-1']);
+  });
+
+  it('the next sweep cuts op-gateway access first, then deletes the OneCLI secret', async () => {
+    await attachWithGrant();
+    data(await run('groups-delete', { id: GID }));
     const seen: Array<{ call: string; inPolicy: boolean }> = [];
     onecli = fakeOneCli({
       onCall: (c) => seen.push({ call: `${c.method} ${c.path}`, inPolicy: GID in readPolicy().groups }),
     });
     setOneCliFetchForTests(onecli.fetchImpl);
 
-    const res = data<{ deleted: string; removed: Record<string, number>; warnings?: string[] }>(
-      await run('groups-delete', { id: GID }),
-    );
+    await sweepReleased();
 
-    expect(res.deleted).toBe(GID);
-    expect(res.removed).toMatchObject({ op_gateway_attachments: 1, secret_grants: 1 });
-    expect(res.warnings).toBeUndefined();
-    expect(await rowCount('op_gateway_attachments')).toBe(0);
-    expect(await rowCount('secret_grants')).toBe(0);
-    // The group is gone from the policy, so op-gateway rejects its bearer on its next reload.
     expect(Object.keys(readPolicy().groups)).toEqual([OTHER]);
-    const writes = seen.filter((s) => !s.call.startsWith('GET'));
-    expect(writes.map((s) => s.call)).toEqual([
-      'DELETE /v1/agents/oc-alpha/grants/secrets/sec-1',
-      'DELETE /v1/secrets/sec-1',
-    ]);
-    expect(writes.every((s) => !s.inPolicy)).toBe(true);
+    expect(seen.map((s) => s.call)).toEqual(['DELETE /v1/secrets/sec-1']);
+    expect(seen.every((s) => !s.inPolicy)).toBe(true);
+    expect(await released()).toEqual([]);
+    expect(notices).toEqual([]);
   });
 
-  it('still removes the OneCLI secret when the policy cannot be rewritten, and warns that op-gateway may accept the bearer', async () => {
+  it('a OneCLI failure sends one notice naming the secret, and is retried on later sweeps', async () => {
     await attachWithGrant();
-    breakPolicyDir();
-    const res = data<{ deleted: string; warnings: string[] }>(await run('groups-delete', { id: GID }));
-    expect(res.deleted).toBe(GID);
-    expect(res.warnings.join('\n')).toMatch(/could not rewrite op-gateway instance main's policy/);
-    expect(res.warnings.join('\n')).toMatch(/may still accept/);
-    expect(onecli.calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([
-      '/v1/agents/oc-alpha/grants/secrets/sec-1',
-      '/v1/secrets/sec-1',
-    ]);
-  });
-
-  it('still deletes the group when OneCLI cleanup fails, and warns with the leftover secret id', async () => {
-    await attachWithGrant();
+    data(await run('groups-delete', { id: GID }));
     setOneCliFetchForTests(fakeOneCli({ failDeletes: true }).fetchImpl);
 
-    const res = data<{ deleted: string; warnings: string[] }>(await run('groups-delete', { id: GID }));
+    await sweepReleased();
+    await sweepReleased();
 
-    expect(res.deleted).toBe(GID);
-    expect(res.warnings.join('\n')).toContain('sec-1');
-    expect(await getDb().get('SELECT 1 FROM agent_groups WHERE id = ?', GID)).toBeUndefined();
     expect(Object.keys(readPolicy().groups)).toEqual([OTHER]);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain('sec-1');
+    expect(notices[0]).toContain(GID);
+    expect(await released()).toHaveLength(1);
+
+    onecli = fakeOneCli();
+    setOneCliFetchForTests(onecli.fetchImpl);
+    await sweepReleased();
+    expect(onecli.calls.map((c) => `${c.method} ${c.path}`)).toEqual(['DELETE /v1/secrets/sec-1']);
+    expect(await released()).toEqual([]);
+    expect(notices).toHaveLength(1);
   });
 
-  it('leaves OneCLI and the policy alone for a group that was never attached', async () => {
-    data(await run('op-gateway-attach', { group: OTHER, instance: 'main' }));
-    const before = onecli.calls.length;
-    const res = data<{ removed: Record<string, number>; warnings?: string[] }>(await run('groups-delete', { id: GID }));
-    expect(res.removed).toMatchObject({ op_gateway_attachments: 0, secret_grants: 0 });
-    expect(res.warnings).toBeUndefined();
-    expect(onecli.calls.length).toBe(before);
+  it('a policy that cannot be rewritten still loses the secret, and is retried until it is rewritten', async () => {
+    await attachWithGrant();
+    data(await run('groups-delete', { id: GID }));
+    breakPolicyDir();
+
+    await sweepReleased();
+    expect(onecli.calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/v1/secrets/sec-1']);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatch(/policy on op-gateway instance main could not be rewritten/);
+
+    fs.rmSync(dirs.policy, { force: true });
+    fs.mkdirSync(dirs.policy, { recursive: true });
+    await sweepReleased();
     expect(Object.keys(readPolicy().groups)).toEqual([OTHER]);
+    expect(onecli.calls.filter((c) => c.method === 'DELETE')).toHaveLength(1); // not deleted twice
+    expect(await released()).toEqual([]);
+  });
+
+  it('a secret already deleted by hand counts as deleted', async () => {
+    await attachWithGrant();
+    data(await run('groups-delete', { id: GID }));
+    setOneCliFetchForTests((async () => new Response('{}', { status: 404 })) as typeof fetch);
+    await sweepReleased();
+    expect(await released()).toEqual([]);
+    expect(notices).toEqual([]);
+  });
+
+  it('records nothing for a group that was never attached, or that was detached first', async () => {
+    data(await run('op-gateway-attach', { group: OTHER, instance: 'main' }));
+    data(await run('groups-delete', { id: GID }));
+    data(await run('op-gateway-detach', { group: OTHER }));
+    data(await run('groups-delete', { id: OTHER }));
+    expect(await released()).toEqual([]);
   });
 });
 
