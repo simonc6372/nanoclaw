@@ -134,8 +134,9 @@ func startGate(t *testing.T, policy any, extraEnv ...string) *gate {
 		"OP_GATEWAY_POLL_INTERVAL=100ms",
 		"OP_GATEWAY_STATUS=" + filepath.Join(g.stateDir, "status.json"),
 	}, extraEnv...)
-	// Own process group, so cleanup also stops any fake op still running
-	// (a background lookup) before the temp dirs it writes to are removed.
+	// Own process group, so cleanup stops the gateway and anything left in its
+	// group. Each op call has a process group of its own, so cleanup also kills
+	// those (a background lookup) before the temp dirs they write to are removed.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdout, _ := cmd.StdoutPipe()
 	stderr, _ := cmd.StderrPipe()
@@ -144,6 +145,9 @@ func startGate(t *testing.T, policy any, extraEnv ...string) *gate {
 	}
 	t.Cleanup(func() {
 		pgid := cmd.Process.Pid
+		for _, child := range childPids(pgid) {
+			syscall.Kill(-child, syscall.SIGKILL)
+		}
 		syscall.Kill(-pgid, syscall.SIGKILL)
 		cmd.Wait()
 		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {

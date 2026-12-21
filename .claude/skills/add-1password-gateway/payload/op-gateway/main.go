@@ -65,6 +65,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -499,6 +500,13 @@ func (s *server) runOp(ctx context.Context, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.opTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, s.opBin, args...)
+	// Each call runs in its own process group, and on timeout the whole group
+	// is killed, so a hung op cannot leave helpers behind. Whatever op forks
+	// and abandons is reparented to PID 1, which is the container init
+	// (compose `init: true`), not this server: unreaped, they filled the pid
+	// limit until op could no longer start.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return killGroup(cmd) }
 	cmd.WaitDelay = time.Second
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
@@ -518,6 +526,18 @@ func (s *server) runOp(ctx context.Context, args ...string) ([]byte, error) {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// killGroup SIGKILLs the process group cmd leads. A group that is already
+// gone is not an error.
+func killGroup(cmd *exec.Cmd) error {
+	if cmd.Process == nil {
+		return nil
+	}
+	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return err
+	}
+	return nil
 }
 
 var (

@@ -12,6 +12,11 @@ services:
     image: nanoclaw/op-gateway:local
     container_name: op-gateway-${INSTANCE:?set INSTANCE}
     restart: unless-stopped
+    # A real init as PID 1 reaps whatever `op` forks and abandons; op-gateway
+    # itself does not. pids_limit is the backstop if anything still leaks: the
+    # container stops, not the host. A healthy instance runs well under 50.
+    init: true
+    pids_limit: 256
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

@@ -280,7 +280,7 @@ Never the value. Filter with, for example,
 | `denied` | `not_granted` | No grant of this group matches the reference. HTTP 403 `not granted`. |
 | `denied` | `not_found` | The item is granted, but the field (or section) doesn't exist on it. HTTP 403 `not granted`. |
 | `denied` | `needs_regrant` | The granted item is gone. HTTP 403 `re-grant needed`. |
-| `error` | `op_error` | `op` failed or timed out reading a granted item. HTTP 502. Usually the Connect token: expired, not attached to op-gateway's OneCLI agent, not covering the vault, or the TLS override is missing for `op-connect`. |
+| `error` | `op_error` | `op` failed or timed out reading a granted item. HTTP 502. Usually the Connect token: expired, not attached to op-gateway's OneCLI agent, not covering the vault, or the TLS override is missing for `op-connect`. Or the container is out of pids (see "Common symptoms"). |
 | `event` | `name_changed` / `needs_regrant` | The recheck found a granted item renamed or gone. Logged once per change, with the grant's ref. |
 | `denied` | `forbidden` | A path or method outside the read-only API (anything but `GET` on `/healthz`, `/v1/allowed` or `/v1/read`), or a request with a body or upgrade. HTTP 403 `forbidden`. Logged with `request` (method and path, never the query) instead of `ref`; `op` never runs. `group` is set only if the bearer was valid. |
 
@@ -296,6 +296,12 @@ A malformed request line gets a 400 from the HTTP server before op-gateway sees 
 - Every read `op_error`: run the heartbeat in 1.2, then check the Connect token secret
   is attached to op-gateway's agent and not expired (`ncl secrets record-token` keeps the
   reminder honest).
+- Every read `op_error` and every grant `lookup failed, retrying in 30s`, while op-connect
+  answers the heartbeat: the instance may be out of pids. `docker exec op-gateway-<n> sh -c true`
+  says `Cannot fork`, and `docker stats --no-stream op-gateway-<n>` shows PIDS at the
+  `pids_limit`. Restart the instance (`gateway-up.sh <n>`; policy and state are mounted, so
+  nothing is lost) and check the container has `init: true` (`docker inspect -f
+  '{{.HostConfig.Init}}' op-gateway-<n>` prints `true`).
 
 ## Certificates beyond one host
 
