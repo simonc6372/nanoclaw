@@ -1,13 +1,13 @@
 ---
 name: add-1password-gateway
-description: Install the 1Password gateway and its first op-gateway instance. Agent groups read only the 1Password items an operator grants them, over a 1Password Connect server, through the OneCLI gateway. Installs the host module, the `ncl secrets` commands, the Go op-gateway service, the Connect compose stack and the instance scripts, then brings up op-connect and instance 1. Use when the user wants agents to use 1Password secrets, per-group grants, or a 1Password Connect server. Further instances use /add-1password-gateway-instance.
+description: Install the 1Password gateway and its first op-gateway instance. Agent groups read only the 1Password items an operator grants them, over a 1Password Connect server, through the OneCLI gateway. Installs the host module, the `ncl op-gateway` commands, the Go op-gateway service, the Connect compose stack and the instance scripts, then brings up op-connect and instance 1. Use when the user wants agents to use 1Password secrets, per-group grants, or a 1Password Connect server. Further instances use /add-1password-gateway-instance.
 ---
 
 # Add the 1Password gateway
 
 Agents never hold a 1Password credential. A group that is **attached** to an op-gateway
 instance gets a shim `op` that can only `op read`, and only for the items and fields an
-operator **granted** it with `ncl secrets grant`:
+operator **granted** it with `ncl op-gateway grant`:
 
 ```
 agent `op read` shim ─▶ OneCLI gateway ─(injects the group's bearer)─▶ op-gateway-<n>
@@ -94,7 +94,7 @@ if you would rather keep the pair on an item of its own.
 
 ## Phase 3 — install the payload
 
-Copy the module, the `ncl secrets` resource, the Go service, the compose files, the
+Copy the module, the `ncl op-gateway` resource, the Go service, the compose files, the
 scripts and the docs into their normal paths.
 
 ```nc:copy
@@ -126,10 +126,10 @@ payload/op-gateway/shim/op -> op-gateway/shim/op
 payload/op-gateway/testdata/fakeop/op -> op-gateway/testdata/fakeop/op
 payload/op-gateway/testdata/fixtures/policy.json -> op-gateway/testdata/fixtures/policy.json
 payload/op-gateway/testdata/fixtures/status.json -> op-gateway/testdata/fixtures/status.json
-payload/src/cli/resources/secrets.test.ts -> src/cli/resources/secrets.test.ts
+payload/src/cli/resources/op-gateway.test.ts -> src/cli/resources/op-gateway.test.ts
 payload/src/gateway-providers/onecli-secrets.ts -> src/gateway-providers/onecli-secrets.ts
 payload/src/gateway-providers/onecli-secrets.test.ts -> src/gateway-providers/onecli-secrets.test.ts
-payload/src/cli/resources/secrets.ts -> src/cli/resources/secrets.ts
+payload/src/cli/resources/op-gateway.ts -> src/cli/resources/op-gateway.ts
 payload/src/modules/approvals/operator-notice.test.ts -> src/modules/approvals/operator-notice.test.ts
 payload/src/modules/approvals/operator-notice.ts -> src/modules/approvals/operator-notice.ts
 payload/src/modules/op-gateway/db/migrations.ts -> src/modules/op-gateway/db/migrations.ts
@@ -152,7 +152,7 @@ The scripts and the shim must be executable:
 chmod +x op-gateway/scripts/*.sh op-gateway/shim/op op-gateway/acceptance/*.sh op-gateway/testdata/fakeop/op
 ```
 
-**Let agent containers mount the shim.** `ncl secrets attach` gives a group a read-only
+**Let agent containers mount the shim.** `ncl op-gateway attach` gives a group a read-only
 mount of `mounts/op-gateway-<n>`, and `src/modules/mount-security` rejects any mount that
 is not under an allowed root. Without this the attach in phase 5 succeeds and the group's
 next container then refuses to start — far from the cause. This creates `mounts/` (a root
@@ -171,7 +171,7 @@ each to one agent. It builds on `/add-onecli`'s `onecli.ts` and is not part of i
 
 The gateway reaches into five existing files. `payload/core.patch` holds all the edits:
 
-- `src/cli/registry.ts`: `secrets` joins the resources an agent may use at `cli_scope: group`.
+- `src/cli/registry.ts`: `op-gateway` joins the resources an agent may use at `cli_scope: group`.
 - `src/cli/resources/groups.ts`: `ncl groups delete` also drops the group's attachment and
   grants and deletes its OneCLI bearer secret.
 - `src/config.ts`: the path of the instance registry, `~/.config/nanoclaw/op-gateway-instances.json`.
@@ -183,14 +183,14 @@ The gateway reaches into five existing files. `payload/core.patch` holds all the
 bash .claude/skills/add-1password-gateway/scripts/apply-core-patch.sh
 ```
 
-Two import lines register the module (its migrations) and the `ncl secrets` resource.
+Two import lines register the module (its migrations) and the `ncl op-gateway` resource.
 
 ```nc:append to:src/modules/index.ts
 import './op-gateway/index.js';
 ```
 
 ```nc:append to:src/cli/resources/index.ts
-import './secrets.js';
+import './op-gateway.js';
 ```
 
 ## Validate
@@ -200,7 +200,7 @@ pnpm run build
 ```
 
 ```nc:run effect:test
-pnpm exec vitest run src/modules/op-gateway src/cli/resources/secrets.test.ts src/gateway-providers/onecli-secrets.test.ts src/modules/approvals/operator-notice.test.ts src/db/migrations
+pnpm exec vitest run src/modules/op-gateway src/cli/resources/op-gateway.test.ts src/gateway-providers/onecli-secrets.test.ts src/modules/approvals/operator-notice.test.ts src/db/migrations
 ```
 
 ```nc:run effect:test
@@ -301,10 +301,10 @@ path as every later one, so that path cannot rot.
 ## Use it
 
 ```
-ncl secrets attach --group <id> --instance <n>        # bearer in OneCLI, shim mount, policy
+ncl op-gateway attach --group <id> --instance <n>        # bearer in OneCLI, shim mount, policy
 ncl groups restart --id <id>                          # the container picks up the shim
-ncl secrets grant op://<vault>/<item>[/<field>] --group <id>
-ncl secrets list --group <id>                         # state should become active
+ncl op-gateway grant op://<vault>/<item>[/<field>] --group <id>
+ncl op-gateway list --group <id>                         # state should become active
 ```
 
 Add the block in `op-gateway/agent-instructions.md` (BEGIN to END markers) to the group's
@@ -325,6 +325,6 @@ to one instance only. The two-group acceptance run is `op-gateway/acceptance/REA
   gateway CA.
 - **`Additional mount REJECTED` in the host log:** the shim directory is not under a root in
   the mount allowlist.
-- **`ncl secrets` says the instance is unknown:** restart NanoClaw; check
+- **`ncl op-gateway` says the instance is unknown:** restart NanoClaw; check
   `~/.config/nanoclaw/op-gateway-instances.json`.
 - More in `op-gateway/RUNBOOK.md` (Debugging).

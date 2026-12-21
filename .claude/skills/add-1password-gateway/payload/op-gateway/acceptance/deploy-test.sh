@@ -326,7 +326,7 @@ jq -e --arg n "$instance" '.instances[] | select(.name == $n)' >/dev/null <"$reg
   die "instance $instance is not in $reg"
 say "  instance $instance is registered"
 
-# `ncl secrets grant` refuses a ref whose vault the instance does not serve, and
+# `ncl op-gateway grant` refuses a ref whose vault the instance does not serve, and
 # the registry holds whichever form new-instance.sh was given — the UUID or the
 # name. So --vault may be either, and what run.sh must put in its refs is the
 # form the registry lists. Resolve it here rather than let the grant fail four
@@ -397,7 +397,7 @@ make_wiring "$NAME_B" "$GROUP_B"
 make_wiring "$NAME_C" "$GROUP_C"
 
 # --- start a container for each -------------------------------------------------------
-# This comes BEFORE the attach, and the order is load-bearing. `ncl secrets
+# This comes BEFORE the attach, and the order is load-bearing. `ncl op-gateway
 # attach` resolves the group to a OneCLI agent whose identifier is the agent
 # group id, and that agent is created by ensureAgentReady() — reached only from
 # the gateway session lease that container-runner takes when a container
@@ -450,8 +450,8 @@ say "  A=$CA B=$CB C=$CC"
 # --- attach A and B (not C) --------------------------------------------------------
 step "Attaching A and B to instance $instance (C stays unattached)"
 for pair in "A:$GROUP_A" "B:$GROUP_B"; do
-  out=$("$NCL" secrets attach --group "${pair#*:}" --instance "$instance" 2>&1) ||
-    die "ncl secrets attach failed for ${pair%%:*}: $out"
+  out=$("$NCL" op-gateway attach --group "${pair#*:}" --instance "$instance" 2>&1) ||
+    die "ncl op-gateway attach failed for ${pair%%:*}: $out"
   say "  ${pair%%:*} attached"
 done
 

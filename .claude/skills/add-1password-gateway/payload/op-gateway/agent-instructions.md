@@ -11,7 +11,7 @@ PGPASSWORD="$(op read op://<vault>/<item>/password)" psql -h db -U app -c 'selec
 
 - **Never** echo or print a value, or put it in a message, a file, a commit or a log, and never assign one to a variable that outlives the command. `op read -n` drops the trailing newline. To check that a value exists without showing it, run `[ -n "$(op read op://…)" ] && echo present`.
 - **Prefer the gateway.** For HTTP APIs, call the API directly and let OneCLI inject the credential. Use `op read` only for what the gateway can't inject, such as database passwords, SSH or signing keys, and non-HTTP tools.
-- **`not granted: <ref>`** means this group has no grant for that reference, or the reference is misspelt. Ask the operator for the grant, or request it yourself with `ncl secrets grant op://<vault>/<item>[/<field>]`, which waits for approval. Never ask for the value in chat, and never try another vault or item to work around it.
+- **`not granted: <ref>`** means this group has no grant for that reference, or the reference is misspelt. Ask the operator for the grant, or request it yourself with `ncl op-gateway grant op://<vault>/<item>[/<field>]`, which waits for approval. Never ask for the value in chat, and never try another vault or item to work around it.
 - **`re-grant needed: <ref>`** means the granted item was deleted or replaced. Ask the operator to revoke the grant and grant it again.
-- `ncl secrets list` shows this group's grants and their state. Other `op` subcommands don't exist here.
+- `ncl op-gateway list` shows this group's grants and their state. Other `op` subcommands don't exist here.
 <!-- END op-gateway -->

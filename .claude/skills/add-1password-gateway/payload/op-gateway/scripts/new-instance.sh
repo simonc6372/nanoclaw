@@ -63,7 +63,7 @@ grep -q "op-gateway-$INSTANCE:8443" "$shim_dir/op" || die "could not set the shi
 
 umask 022
 # An empty policy, in the shape NanoClaw's renderPolicy writes (it replaces this
-# file on the first `ncl secrets attach`). op-gateway starts without a policy
+# file on the first `ncl op-gateway attach`). op-gateway starts without a policy
 # file too, but then reports load.ok false, which should mean something is wrong.
 cat > "$DATA/policy/policy.json" <<POLICY
 {

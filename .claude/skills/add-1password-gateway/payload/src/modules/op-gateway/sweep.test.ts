@@ -1,7 +1,7 @@
 /**
  * The op-gateway status sweep (seam 2): fixture status.json files stand in for
  * op-gateway, a stub delivery adapter records operator notices, and grant states
- * are observed through `ncl secrets list`.
+ * are observed through `ncl op-gateway list`.
  */
 import fs from 'fs';
 import path from 'path';
@@ -34,7 +34,7 @@ import {
 import { dispatch } from '../../cli/dispatch.js';
 import { TIMEZONE } from '../../config.js';
 import { formatLocalTime } from '../../timezone.js';
-import '../../cli/resources/secrets.js';
+import '../../cli/resources/op-gateway.js';
 import './db/migrations.js'; // the module's tables, registered as the barrel would
 import { closeDb, createAgentGroup, initTestDb, runMigrations } from '../../db/index.js';
 import { setDeliveryAdapter } from '../../delivery.js';
@@ -85,7 +85,7 @@ async function grantRow(over: Partial<Grant> = {}): Promise<void> {
 }
 
 async function listed(): Promise<Array<Record<string, unknown>>> {
-  const res = await dispatch({ id: 'req', command: 'secrets-list', args: { group: GID } }, { caller: 'host' });
+  const res = await dispatch({ id: 'req', command: 'op-gateway-list', args: { group: GID } }, { caller: 'host' });
   if (!res.ok) throw new Error(res.error.message);
   return (res.data as { grants: Array<Record<string, unknown>> }).grants;
 }
@@ -293,7 +293,7 @@ describe('Connect token expiry reminder', () => {
   const iso = (ms: number) => new Date(ms).toISOString();
   const record = async (expires: string) => {
     const res = await dispatch(
-      { id: 'req', command: 'secrets-record-token', args: { instance: 'main', expires } },
+      { id: 'req', command: 'op-gateway-record-token', args: { instance: 'main', expires } },
       { caller: 'host' },
     );
     if (!res.ok) throw new Error(res.error.message);
@@ -307,7 +307,7 @@ describe('Connect token expiry reminder', () => {
     expect(notices).toHaveLength(1);
     expect(notices[0]).toContain('main');
     expect(notices[0]).toMatch(/Connect token/);
-    expect(notices[0]).toContain('secrets record-token');
+    expect(notices[0]).toContain('op-gateway record-token');
     // Shown in the install timezone, like every other time a user sees.
     expect(notices[0]).toContain(formatLocalTime(expires, TIMEZONE));
   });

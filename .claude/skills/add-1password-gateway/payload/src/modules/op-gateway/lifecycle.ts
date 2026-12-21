@@ -1,6 +1,6 @@
 /**
  * What has to happen after a group's op-gateway attachment rows are gone — on
- * `ncl secrets detach` and on `ncl groups delete` alike.
+ * `ncl op-gateway detach` and on `ncl groups delete` alike.
  *
  * The caller deletes the attachment and grant rows first (delete does it
  * inside its cascade transaction). Then, in this order:
@@ -31,7 +31,7 @@ export async function releaseAttachment(a: Attachment): Promise<string[]> {
     await renderPolicy(instance).catch((e: Error) => {
       warnings.push(
         `could not rewrite op-gateway instance ${a.instance_name}'s policy, so it may still accept ${a.agent_group_id}'s bearer; ` +
-          `fix the policy directory and run any ncl secrets command for the instance to rewrite it: ${e.message}`,
+          `fix the policy directory and run any ncl op-gateway command for the instance to rewrite it: ${e.message}`,
       );
     });
   }

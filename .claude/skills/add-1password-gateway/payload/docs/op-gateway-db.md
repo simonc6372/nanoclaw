@@ -17,7 +17,7 @@ CREATE TABLE op_gateway_attachments (
 ```
 
 - Access layer: `src/modules/op-gateway/store.ts`
-- **Readers/writers:** `src/cli/resources/secrets.ts` (`ncl secrets attach` / `detach`); `src/modules/op-gateway/policy.ts` renders it into op-gateway's `policy.json`.
+- **Readers/writers:** `src/cli/resources/op-gateway.ts` (`ncl op-gateway attach` / `detach`); `src/modules/op-gateway/policy.ts` renders it into op-gateway's `policy.json`.
 
 ### 1.20 `secret_grants`
 
@@ -43,7 +43,7 @@ CREATE TABLE secret_grants (
 ```
 
 - Access layer: `src/modules/op-gateway/store.ts`
-- **Readers/writers:** `src/cli/resources/secrets.ts` (`ncl secrets grant` / `revoke` / `list`; `detach` removes the group's rows; `ncl groups delete` removes them in its cascade); resolution and drift are read from op-gateway's `status.json` by `src/modules/op-gateway/status.ts` and applied by `src/modules/op-gateway/sync.ts` (from `list`, `grant` and the host sweep).
+- **Readers/writers:** `src/cli/resources/op-gateway.ts` (`ncl op-gateway grant` / `revoke` / `list`; `detach` removes the group's rows; `ncl groups delete` removes them in its cascade); resolution and drift are read from op-gateway's `status.json` by `src/modules/op-gateway/status.ts` and applied by `src/modules/op-gateway/sync.ts` (from `list`, `grant` and the host sweep).
 
 ### 1.21 `op_gateway_instance_events`
 
@@ -61,7 +61,7 @@ CREATE TABLE op_gateway_instance_events (
 
 ### 1.22 `op_gateway_connect_tokens`
 
-One row per op-gateway instance whose 1Password Connect token was recorded with `ncl secrets record-token`: its expiry, when to remind an operator (10 days before), and when that reminder went out. Recording again replaces the row and clears `reminded_at`. `remove-instance` deletes the row.
+One row per op-gateway instance whose 1Password Connect token was recorded with `ncl op-gateway record-token`: its expiry, when to remind an operator (10 days before), and when that reminder went out. Recording again replaces the row and clears `reminded_at`. `remove-instance` deletes the row.
 
 ```sql
 CREATE TABLE op_gateway_connect_tokens (
@@ -74,5 +74,5 @@ CREATE TABLE op_gateway_connect_tokens (
 ```
 
 - Access layer: `src/modules/op-gateway/store.ts`
-- **Readers/writers:** `src/cli/resources/secrets.ts` (`record-token`, `remove-instance`); `src/modules/op-gateway/sync.ts` (host sweep: sends due reminders, sets `reminded_at`).
+- **Readers/writers:** `src/cli/resources/op-gateway.ts` (`record-token`, `remove-instance`); `src/modules/op-gateway/sync.ts` (host sweep: sends due reminders, sets `reminded_at`).
 

@@ -11,7 +11,7 @@ instance, and the whole procedure for every later one — deliberately the same 
 times, so the one the first install depends on cannot rot. Each instance is an op-gateway
 reading through that **same** op-connect, with its own OneCLI agent and its own read-only
 Connect token minted for its own vaults. That token, attached to that agent alone, is what keeps one
-instance's vaults out of another's reach; within an instance, `ncl secrets grant` decides
+instance's vaults out of another's reach; within an instance, `ncl op-gateway grant` decides
 which group may read which item. A group attaches to one instance.
 
 Nothing is installed here: this skill runs the instance scripts the first skill copied in.
@@ -107,10 +107,10 @@ op-gateway/scripts/gateway-up.sh {{instance}}
 sleep 3 && jq -e '.load.ok == true' data/op-gateway-{{instance}}/state/status.json >/dev/null
 ```
 
-No NanoClaw restart is needed: the host reads the registry file on each `ncl secrets` call
+No NanoClaw restart is needed: the host reads the registry file on each `ncl op-gateway` call
 and sweep. Then wire groups as in `/add-1password-gateway`
-(`ncl secrets attach --group <id> --instance <n>`, restart the group, `ncl secrets grant …`).
-A group already attached to another instance must be detached first (`ncl secrets detach`),
+(`ncl op-gateway attach --group <id> --instance <n>`, restart the group, `ncl op-gateway grant …`).
+A group already attached to another instance must be detached first (`ncl op-gateway detach`),
 which drops its grants there.
 
 ## Troubleshooting

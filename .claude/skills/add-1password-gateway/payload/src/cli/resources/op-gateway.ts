@@ -1,5 +1,5 @@
 /**
- * `ncl secrets` — wires an agent group to an op-gateway instance so it can read
+ * `ncl op-gateway` — wires an agent group to an op-gateway instance so it can read
  * the 1Password items it has been granted, and nothing else.
  *
  * attach mints a per-group bearer, stores it in OneCLI for the instance's
@@ -254,7 +254,7 @@ async function removeInstanceCmd(args: Record<string, unknown>) {
   if (attached.length) {
     throw new Error(
       `op-gateway instance ${name} still serves ${attached.join(', ')}; ` +
-        `detach them first (ncl secrets detach --group <group-id>)`,
+        `detach them first (ncl op-gateway detach --group <group-id>)`,
     );
   }
   removeInstance(name);
@@ -344,7 +344,7 @@ function grantView(g: Grant, reported?: GrantResolution) {
 
 async function requireAttachedInstance(groupId: string): Promise<OpGatewayInstance> {
   const a = await getAttachment(groupId);
-  if (!a) throw new Error('group not attached to an op-gateway — run: ncl secrets attach --instance <name>');
+  if (!a) throw new Error('group not attached to an op-gateway — run: ncl op-gateway attach --instance <name>');
   return getInstance(a.instance_name);
 }
 
@@ -407,7 +407,7 @@ async function grant(args: Record<string, unknown>, ctx: CallerContext) {
   return {
     grant: grantView(g),
     ...(g.state === 'pending'
-      ? { note: `op-gateway has not resolved ${id} yet; check later with ncl secrets list --group ${groupId}` }
+      ? { note: `op-gateway has not resolved ${id} yet; check later with ncl op-gateway list --group ${groupId}` }
       : {}),
   };
 }
@@ -431,8 +431,8 @@ async function revoke(args: Record<string, unknown>) {
 }
 
 registerResource({
-  name: 'secret',
-  plural: 'secrets',
+  name: 'op-gateway',
+  plural: 'op-gateway',
   table: 'op_gateway_attachments',
   description:
     'op-gateway wiring: attach an agent group to an op-gateway instance, then grant it individual 1Password items.',
@@ -445,13 +445,13 @@ registerResource({
       access: 'approval',
       description:
         'Attach a group to an op-gateway instance: mints its bearer in OneCLI, mounts the op shim, renders the policy. Use --group and --instance.',
-      examples: ['ncl secrets attach --group <group-id> --instance main'],
+      examples: ['ncl op-gateway attach --group <group-id> --instance main'],
       handler: attach,
     },
     detach: {
       access: 'approval',
       description: 'Detach a group from its op-gateway instance and remove all of its grants. Use --group.',
-      examples: ['ncl secrets detach --group <group-id>'],
+      examples: ['ncl op-gateway detach --group <group-id>'],
       handler: detach,
     },
     grant: {
@@ -459,38 +459,40 @@ registerResource({
       description:
         'Grant a group one 1Password item, or one field of it, through its op-gateway: op://<vault>/<item>[/<field>], by UUID or name. Waits for op-gateway to resolve it. Use --group.',
       examples: [
-        'ncl secrets grant op://team-vault/postgres --group <group-id>',
-        'ncl secrets grant op://team-vault/postgres/password --group <group-id>',
+        'ncl op-gateway grant op://team-vault/postgres --group <group-id>',
+        'ncl op-gateway grant op://team-vault/postgres/password --group <group-id>',
       ],
       handler: grant,
     },
     revoke: {
       access: 'approval',
       description: 'Revoke a grant by its id or reference. Use --group.',
-      examples: ['ncl secrets revoke gr-0123456789abcdef --group <group-id>'],
+      examples: ['ncl op-gateway revoke gr-0123456789abcdef --group <group-id>'],
       handler: revoke,
     },
     'rotate-bearer': {
       access: 'approval',
       description:
         "Replace a group's op-gateway bearer: the old one stops working at once and the new one is attached in OneCLI. No restart needed. Use --group.",
-      examples: ['ncl secrets rotate-bearer --group <group-id>'],
+      examples: ['ncl op-gateway rotate-bearer --group <group-id>'],
       handler: rotateBearer,
     },
     'remove-instance': {
       access: 'approval',
+      hostOnly: true,
       description:
         'Unregister an op-gateway instance from the instance registry. Refused while any group is attached to it. Use --instance.',
-      examples: ['ncl secrets remove-instance --instance main'],
+      examples: ['ncl op-gateway remove-instance --instance main'],
       handler: removeInstanceCmd,
     },
     'record-token': {
       access: 'approval',
+      hostOnly: true,
       description:
         "Record when an instance's 1Password Connect token expires (default: 90 days from now); the host reminds an operator 10 days before. Run it whenever the token is issued or replaced. Use --instance [--expires <date>].",
       examples: [
-        'ncl secrets record-token --instance main',
-        'ncl secrets record-token --instance main --expires 2027-03-15',
+        'ncl op-gateway record-token --instance main',
+        'ncl op-gateway record-token --instance main --expires 2027-03-15',
       ],
       handler: recordToken,
     },
@@ -498,7 +500,7 @@ registerResource({
       access: 'open',
       description:
         "Show a group's op-gateway attachment and grants, with each grant's field (if limited to one) and state (name_changed and needs_regrant flag drift in 1Password). Use --group.",
-      examples: ['ncl secrets list --group <group-id>'],
+      examples: ['ncl op-gateway list --group <group-id>'],
       handler: list,
     },
   },

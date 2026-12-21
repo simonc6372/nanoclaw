@@ -14,7 +14,7 @@ index ec4c7de8..e9056a28 100644
 +  'members',
 +  'tasks',
 +  'templates',
-+  'secrets',
++  'op-gateway',
 +]);
  
  export type Access = 'open' | 'approval' | 'hidden';

@@ -4,7 +4,7 @@
 #
 #   op-gateway/scripts/allow-shim-mount.sh [--check]
 #
-# `ncl secrets attach` gives a group a read-only mount of
+# `ncl op-gateway attach` gives a group a read-only mount of
 # <checkout>/mounts/op-gateway-<n>, which holds the agent-side `op` shim.
 # src/modules/mount-security rejects any mount not under an allowed root in
 # ~/.config/nanoclaw/mount-allowlist.json, and a fresh install ships that file

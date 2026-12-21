@@ -1,5 +1,5 @@
 /**
- * `ncl secrets` (seam 2): CLI dispatch against a real, fully migrated DB, a
+ * `ncl op-gateway` (seam 2): CLI dispatch against a real, fully migrated DB, a
  * fake OneCLI behind the injectable fetch, and temp directories standing in
  * for each op-gateway instance's policy, status and shim directories.
  */
@@ -8,7 +8,7 @@ import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const TEST_DIR = '/tmp/nanoclaw-test-cli-secrets';
+const TEST_DIR = '/tmp/nanoclaw-test-cli-op-gateway';
 
 const approvals = vi.hoisted(() => ({ requestApproval: vi.fn() }));
 vi.mock('../../modules/approvals/index.js', () => ({
@@ -32,8 +32,8 @@ vi.mock('../../config.js', async () => {
   const actual = await vi.importActual('../../config.js');
   return {
     ...actual,
-    DATA_DIR: '/tmp/nanoclaw-test-cli-secrets/data',
-    OP_GATEWAY_INSTANCES_PATH: '/tmp/nanoclaw-test-cli-secrets/op-gateway-instances.json',
+    DATA_DIR: '/tmp/nanoclaw-test-cli-op-gateway/data',
+    OP_GATEWAY_INSTANCES_PATH: '/tmp/nanoclaw-test-cli-op-gateway/op-gateway-instances.json',
   };
 });
 
@@ -45,7 +45,7 @@ import { TIMEZONE } from '../../config.js';
 import { parseZonedToUtc } from '../../timezone.js';
 import { dispatch } from '../dispatch.js';
 import type { CallerContext, ResponseFrame } from '../frame.js';
-import './secrets.js';
+import './op-gateway.js';
 import '../../modules/op-gateway/db/migrations.js'; // the module's tables, registered as the barrel would
 // Side-effect import: registers groups-delete, which detaches the group from op-gateway.
 import './groups.js';
@@ -157,7 +157,7 @@ beforeEach(async () => {
     id: SESSION,
     agent_group_id: GID,
     messaging_group_id: null,
-    thread_id: 'test:secrets',
+    thread_id: 'test:op-gateway',
     agent_provider: null,
     status: 'active',
     container_status: 'stopped',
@@ -174,9 +174,9 @@ afterEach(async () => {
 
 const mounts = async (gid = GID) => JSON.parse((await getContainerConfig(gid))!.additional_mounts) as unknown[];
 
-describe('ncl secrets attach', () => {
+describe('ncl op-gateway attach', () => {
   it('mints a bearer in OneCLI for this group only, adds the shim mount and renders the policy', async () => {
-    const res = data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    const res = data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
 
     const create = onecli.calls.find((c) => c.method === 'POST' && c.path === '/v1/secrets')!;
     expect(create.body).toMatchObject({
@@ -203,7 +203,7 @@ describe('ncl secrets attach', () => {
   });
 
   it('refuses an unknown instance without touching OneCLI', async () => {
-    expect(errorOf(await run('secrets-attach', { group: GID, instance: 'nope' })).message).toMatch(
+    expect(errorOf(await run('op-gateway-attach', { group: GID, instance: 'nope' })).message).toMatch(
       /unknown op-gateway instance/,
     );
     expect(onecli.calls).toEqual([]);
@@ -212,8 +212,8 @@ describe('ncl secrets attach', () => {
 
   it('two racing attaches leave one attachment and one OneCLI secret', async () => {
     const results = await Promise.all([
-      run('secrets-attach', { group: GID, instance: 'main' }),
-      run('secrets-attach', { group: GID, instance: 'main' }),
+      run('op-gateway-attach', { group: GID, instance: 'main' }),
+      run('op-gateway-attach', { group: GID, instance: 'main' }),
     ]);
     expect(results.filter((r) => r.ok)).toHaveLength(1);
     expect(errorOf(results.find((r) => !r.ok)!).message).toMatch(/already attached/);
@@ -224,29 +224,31 @@ describe('ncl secrets attach', () => {
   });
 
   it('refuses a group that is already attached', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     const before = onecli.calls.length;
-    expect(errorOf(await run('secrets-attach', { group: GID, instance: 'main' })).message).toMatch(/already attached/);
+    expect(errorOf(await run('op-gateway-attach', { group: GID, instance: 'main' })).message).toMatch(
+      /already attached/,
+    );
     expect(onecli.calls.length).toBe(before);
   });
 
   it('keeps other groups in the same instance policy', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
-    data(await run('secrets-attach', { group: OTHER, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: OTHER, instance: 'main' }));
     expect(Object.keys(readPolicy().groups).sort()).toEqual([GID, OTHER]);
   });
 });
 
-describe('ncl secrets detach', () => {
+describe('ncl op-gateway detach', () => {
   it('removes the policy entry first, then the OneCLI secret and grant, then the mount', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     const seen: Array<{ call: string; inPolicy: boolean }> = [];
     onecli = fakeOneCli({
       onCall: (c) => seen.push({ call: `${c.method} ${c.path}`, inPolicy: GID in readPolicy().groups }),
     });
     setOneCliFetchForTests(onecli.fetchImpl);
 
-    const res = data(await run('secrets-detach', { group: GID }));
+    const res = data(await run('op-gateway-detach', { group: GID }));
 
     const writes = seen.filter((s) => !s.call.startsWith('GET'));
     expect(writes.map((s) => s.call)).toEqual([
@@ -257,42 +259,42 @@ describe('ncl secrets detach', () => {
     expect(readPolicy().groups).toEqual({});
     expect(await mounts()).toEqual([]);
     expect(res.warnings).toBeUndefined();
-    expect(data<{ attachment: unknown }>(await run('secrets-list', { group: GID })).attachment).toBeNull();
+    expect(data<{ attachment: unknown }>(await run('op-gateway-list', { group: GID })).attachment).toBeNull();
   });
 
   it('warns with the leftover secret id when OneCLI cleanup fails, and still detaches', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     setOneCliFetchForTests(fakeOneCli({ failDeletes: true }).fetchImpl);
 
-    const res = data<{ warnings: string[] }>(await run('secrets-detach', { group: GID }));
+    const res = data<{ warnings: string[] }>(await run('op-gateway-detach', { group: GID }));
     expect(res.warnings.join('\n')).toContain('sec-1');
     expect(readPolicy().groups).toEqual({});
     expect(await mounts()).toEqual([]);
   });
 
   it('fails on a group that is not attached', async () => {
-    expect(errorOf(await run('secrets-detach', { group: GID })).message).toMatch(/not attached/);
+    expect(errorOf(await run('op-gateway-detach', { group: GID })).message).toMatch(/not attached/);
   });
 });
 
-describe('ncl secrets list', () => {
+describe('ncl op-gateway list', () => {
   it('shows the attachment without the bearer hash', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
-    const listed = data<{ attachment: Record<string, unknown> }>(await run('secrets-list', { group: GID }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    const listed = data<{ attachment: Record<string, unknown> }>(await run('op-gateway-list', { group: GID }));
     expect(listed.attachment).toMatchObject({ agent_group_id: GID, instance: 'main', hostname: 'op-gateway' });
     expect(JSON.stringify(listed)).not.toContain(readPolicy().groups[GID].bearer_sha256);
   });
 
   it('is open to an agent for its own group, and denied for another group', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
-    const own = data<{ attachment: { agent_group_id: string } }>(await run('secrets-list', {}, agent));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    const own = data<{ attachment: { agent_group_id: string } }>(await run('op-gateway-list', {}, agent));
     expect(own.attachment.agent_group_id).toBe(GID);
-    expect(errorOf(await run('secrets-list', { group: OTHER }, agent)).code).toBe('forbidden');
+    expect(errorOf(await run('op-gateway-list', { group: OTHER }, agent)).code).toBe('forbidden');
   });
 });
 
 describe('agent callers', () => {
-  it.each(['secrets-attach', 'secrets-detach'])('%s is held for operator approval', async (command) => {
+  it.each(['op-gateway-attach', 'op-gateway-detach'])('%s is held for operator approval', async (command) => {
     const res = await run(command, { instance: 'main' }, agent);
     expect(errorOf(res).code).toBe('approval-pending');
     expect(approvals.requestApproval).toHaveBeenCalledTimes(1);
@@ -334,7 +336,7 @@ function fakeOpGateway(answer: (ref: string) => Record<string, unknown> | 'silen
 const UUID_REF = `op://${VAULT_UUID}/${ITEM_UUID}`;
 let stopGate: (() => void) | undefined;
 
-describe('ncl secrets grant / revoke', () => {
+describe('ncl op-gateway grant / revoke', () => {
   beforeEach(() => {
     process.env.OP_GATEWAY_STATUS_WAIT_MS = '1500';
   });
@@ -347,16 +349,16 @@ describe('ncl secrets grant / revoke', () => {
   const grantsInPolicy = () => readPolicy().groups[GID].grants as Array<Record<string, unknown>>;
 
   it('refuses an unattached group with the attach hint', async () => {
-    expect(errorOf(await run('secrets-grant', { group: GID, id: UUID_REF })).message).toBe(
-      'group not attached to an op-gateway — run: ncl secrets attach --instance <name>',
+    expect(errorOf(await run('op-gateway-grant', { group: GID, id: UUID_REF })).message).toBe(
+      'group not attached to an op-gateway — run: ncl op-gateway attach --instance <name>',
     );
   });
 
   it('grants by UUID: pinned in the policy, active once op-gateway reports, shown by list', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     stopGate = fakeOpGateway(() => FIXTURE_GRANT);
 
-    const res = data<{ grant: Record<string, unknown> }>(await run('secrets-grant', { group: GID, id: UUID_REF }));
+    const res = data<{ grant: Record<string, unknown> }>(await run('op-gateway-grant', { group: GID, id: UUID_REF }));
     expect(res.grant).toMatchObject({ ref: UUID_REF, state: 'active', vault_uuid: VAULT_UUID, item_uuid: ITEM_UUID });
     expect(grantsInPolicy()).toEqual([
       {
@@ -372,7 +374,7 @@ describe('ncl secrets grant / revoke', () => {
     // Same grant shape op-gateway is tested against.
     expect(Object.keys(grantsInPolicy()[0]).sort()).toEqual(Object.keys(POLICY_FIXTURE_GRANT).sort());
 
-    const listed = data<{ grants: Array<Record<string, unknown>> }>(await run('secrets-list', { group: GID }));
+    const listed = data<{ grants: Array<Record<string, unknown>> }>(await run('op-gateway-list', { group: GID }));
     expect(listed.grants).toEqual([
       expect.objectContaining({
         id: res.grant.id,
@@ -388,22 +390,24 @@ describe('ncl secrets grant / revoke', () => {
   });
 
   it('accepts --ref as well as the positional reference', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     stopGate = fakeOpGateway(() => FIXTURE_GRANT);
-    expect(data<{ grant: { ref: string } }>(await run('secrets-grant', { group: GID, ref: UUID_REF })).grant.ref).toBe(
-      UUID_REF,
-    );
+    expect(
+      data<{ grant: { ref: string } }>(await run('op-gateway-grant', { group: GID, ref: UUID_REF })).grant.ref,
+    ).toBe(UUID_REF);
   });
 
   it('refuses a vault the instance does not serve', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
-    const msg = errorOf(await run('secrets-grant', { group: GID, id: `op://${'x'.repeat(26)}/${ITEM_UUID}` })).message;
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    const msg = errorOf(
+      await run('op-gateway-grant', { group: GID, id: `op://${'x'.repeat(26)}/${ITEM_UUID}` }),
+    ).message;
     expect(msg).toMatch(/not served by op-gateway instance main/);
     expect(grantsInPolicy()).toEqual([]);
   });
 
   it('refuses malformed references', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     for (const ref of [
       'team-vault/postgres',
       'op://team-vault',
@@ -412,7 +416,7 @@ describe('ncl secrets grant / revoke', () => {
       'op://team-vault/postgres/',
       'op://team-vault/postgres/a/b/c',
     ]) {
-      expect(errorOf(await run('secrets-grant', { group: GID, id: ref })).message).toMatch(
+      expect(errorOf(await run('op-gateway-grant', { group: GID, id: ref })).message).toMatch(
         /op:\/\/<vault>\/<item>\[\/<field>\]/,
       );
     }
@@ -424,91 +428,96 @@ describe('ncl secrets grant / revoke', () => {
     ['by name', 'op://team-vault/postgres/password'],
     ['with a section', 'op://team-vault/postgres/db/password'],
   ])('a field grant %s is limited to its field in the policy and in list', async (_, ref) => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     stopGate = fakeOpGateway(() => FIXTURE_GRANT);
     const field = ref.split('/').slice(4).join('/');
-    const res = data<{ grant: Record<string, unknown> }>(await run('secrets-grant', { group: GID, id: ref }));
+    const res = data<{ grant: Record<string, unknown> }>(await run('op-gateway-grant', { group: GID, id: ref }));
     expect(res.grant).toMatchObject({ ref, field, state: 'active' });
     expect(grantsInPolicy()).toEqual([expect.objectContaining({ ref, field, item_uuid: ITEM_UUID })]);
-    const listed = data<{ grants: Array<Record<string, unknown>> }>(await run('secrets-list', { group: GID }));
+    const listed = data<{ grants: Array<Record<string, unknown>> }>(await run('op-gateway-list', { group: GID }));
     expect(listed.grants).toEqual([expect.objectContaining({ ref, field })]);
   });
 
   it('an item grant and a field grant of the same item can coexist; the same field twice cannot', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     stopGate = fakeOpGateway(() => FIXTURE_GRANT);
-    data(await run('secrets-grant', { group: GID, id: UUID_REF }));
-    const f = data<{ grant: { id: string } }>(await run('secrets-grant', { group: GID, id: `${UUID_REF}/password` }));
+    data(await run('op-gateway-grant', { group: GID, id: UUID_REF }));
+    const f = data<{ grant: { id: string } }>(
+      await run('op-gateway-grant', { group: GID, id: `${UUID_REF}/password` }),
+    );
     expect(grantsInPolicy().map((g) => g.field)).toEqual([null, 'password']);
-    const msg = errorOf(await run('secrets-grant', { group: GID, id: 'op://team-vault/postgres/password' })).message;
+    const msg = errorOf(await run('op-gateway-grant', { group: GID, id: 'op://team-vault/postgres/password' })).message;
     expect(msg).toMatch(/already granted/);
     expect(msg).toContain(f.grant.id);
     expect(grantsInPolicy()).toHaveLength(2);
   });
 
   it('refuses a duplicate grant', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     stopGate = fakeOpGateway(() => FIXTURE_GRANT);
-    const first = data<{ grant: { id: string } }>(await run('secrets-grant', { group: GID, id: UUID_REF }));
-    const msg = errorOf(await run('secrets-grant', { group: GID, id: UUID_REF })).message;
+    const first = data<{ grant: { id: string } }>(await run('op-gateway-grant', { group: GID, id: UUID_REF }));
+    const msg = errorOf(await run('op-gateway-grant', { group: GID, id: UUID_REF })).message;
     expect(msg).toMatch(/already granted/);
     expect(msg).toContain(first.grant.id);
     expect(grantsInPolicy()).toHaveLength(1);
   });
 
   it('revoke by id or reference removes the grant from the policy', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     stopGate = fakeOpGateway(() => FIXTURE_GRANT);
-    const a = data<{ grant: { id: string } }>(await run('secrets-grant', { group: GID, id: UUID_REF }));
-    data(await run('secrets-revoke', { group: GID, id: a.grant.id }));
+    const a = data<{ grant: { id: string } }>(await run('op-gateway-grant', { group: GID, id: UUID_REF }));
+    data(await run('op-gateway-revoke', { group: GID, id: a.grant.id }));
     expect(grantsInPolicy()).toEqual([]);
 
-    data(await run('secrets-grant', { group: GID, id: UUID_REF }));
-    data(await run('secrets-revoke', { group: GID, id: UUID_REF }));
+    data(await run('op-gateway-grant', { group: GID, id: UUID_REF }));
+    data(await run('op-gateway-revoke', { group: GID, id: UUID_REF }));
     expect(grantsInPolicy()).toEqual([]);
-    expect(data<{ grants: unknown[] }>(await run('secrets-list', { group: GID })).grants).toEqual([]);
+    expect(data<{ grants: unknown[] }>(await run('op-gateway-list', { group: GID })).grants).toEqual([]);
 
-    expect(errorOf(await run('secrets-revoke', { group: GID, id: 'gr-nope' })).message).toMatch(/no grant/);
+    expect(errorOf(await run('op-gateway-revoke', { group: GID, id: 'gr-nope' })).message).toMatch(/no grant/);
   });
 
   it("revoke cannot touch another group's grant", async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
-    data(await run('secrets-attach', { group: OTHER, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: OTHER, instance: 'main' }));
     stopGate = fakeOpGateway(() => FIXTURE_GRANT);
-    const theirs = data<{ grant: { id: string } }>(await run('secrets-grant', { group: OTHER, id: UUID_REF }));
-    expect(errorOf(await run('secrets-revoke', { group: GID, id: theirs.grant.id })).message).toMatch(/no grant/);
+    const theirs = data<{ grant: { id: string } }>(await run('op-gateway-grant', { group: OTHER, id: UUID_REF }));
+    expect(errorOf(await run('op-gateway-revoke', { group: GID, id: theirs.grant.id })).message).toMatch(/no grant/);
     expect(readPolicy().groups[OTHER].grants).toHaveLength(1);
   });
 
   it('detach removes the group grants with it', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     stopGate = fakeOpGateway(() => FIXTURE_GRANT);
-    data(await run('secrets-grant', { group: GID, id: UUID_REF }));
-    data(await run('secrets-detach', { group: GID }));
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-grant', { group: GID, id: UUID_REF }));
+    data(await run('op-gateway-detach', { group: GID }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     expect(grantsInPolicy()).toEqual([]);
   });
 
-  it.each(['secrets-grant', 'secrets-revoke'])('%s from an agent is held for operator approval', async (command) => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
-    const res = await run(command, { id: UUID_REF }, agent);
-    expect(errorOf(res).code).toBe('approval-pending');
-    expect(approvals.requestApproval).toHaveBeenCalledTimes(1);
-    expect(grantsInPolicy()).toEqual([]);
-  });
+  it.each(['op-gateway-grant', 'op-gateway-revoke'])(
+    '%s from an agent is held for operator approval',
+    async (command) => {
+      data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+      const res = await run(command, { id: UUID_REF }, agent);
+      expect(errorOf(res).code).toBe('approval-pending');
+      expect(approvals.requestApproval).toHaveBeenCalledTimes(1);
+      expect(grantsInPolicy()).toEqual([]);
+    },
+  );
 
   describe('drift', () => {
     const renamed = { ...FIXTURE_GRANT, state: 'name_changed', item_title: 'postgres-main' };
     const regrant = { ...FIXTURE_GRANT, state: 'needs_regrant' };
 
     it('list flags a renamed grant with its current names; the grant keeps its original ones', async () => {
-      data(await run('secrets-attach', { group: GID, instance: 'main' }));
+      data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
       let answer: Record<string, unknown> = FIXTURE_GRANT;
       stopGate = fakeOpGateway(() => answer);
-      const g = data<{ grant: { id: string } }>(await run('secrets-grant', { group: GID, id: UUID_REF })).grant;
+      const g = data<{ grant: { id: string } }>(await run('op-gateway-grant', { group: GID, id: UUID_REF })).grant;
       answer = renamed;
       await new Promise((r) => setTimeout(r, 100));
-      const listed = data<{ grants: Array<Record<string, unknown>> }>(await run('secrets-list', { group: GID }));
+      const listed = data<{ grants: Array<Record<string, unknown>> }>(await run('op-gateway-list', { group: GID }));
       expect(listed.grants).toEqual([
         expect.objectContaining({
           id: g.id,
@@ -522,23 +531,23 @@ describe('ncl secrets grant / revoke', () => {
 
       answer = FIXTURE_GRANT;
       await new Promise((r) => setTimeout(r, 100));
-      const back = data<{ grants: Array<Record<string, unknown>> }>(await run('secrets-list', { group: GID }));
+      const back = data<{ grants: Array<Record<string, unknown>> }>(await run('op-gateway-list', { group: GID }));
       expect(back.grants[0]).toMatchObject({ state: 'active' });
       expect(back.grants[0].renamed_to).toBeUndefined();
     });
 
     it('list shows needs_regrant, and granting it again says to revoke first', async () => {
-      data(await run('secrets-attach', { group: GID, instance: 'main' }));
+      data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
       let answer: Record<string, unknown> = FIXTURE_GRANT;
       stopGate = fakeOpGateway(() => answer);
-      const g = data<{ grant: { id: string } }>(await run('secrets-grant', { group: GID, id: UUID_REF })).grant;
+      const g = data<{ grant: { id: string } }>(await run('op-gateway-grant', { group: GID, id: UUID_REF })).grant;
       answer = regrant;
       await new Promise((r) => setTimeout(r, 100));
-      const listed = data<{ grants: Array<Record<string, unknown>> }>(await run('secrets-list', { group: GID }));
+      const listed = data<{ grants: Array<Record<string, unknown>> }>(await run('op-gateway-list', { group: GID }));
       expect(listed.grants).toEqual([
         expect.objectContaining({ id: g.id, state: 'needs_regrant', item_uuid: ITEM_UUID }),
       ]);
-      expect(errorOf(await run('secrets-grant', { group: GID, id: UUID_REF })).message).toBe(
+      expect(errorOf(await run('op-gateway-grant', { group: GID, id: UUID_REF })).message).toBe(
         `${UUID_REF} needs a re-grant: revoke ${g.id} first, then grant again`,
       );
     });
@@ -548,7 +557,7 @@ describe('ncl secrets grant / revoke', () => {
     const NAME_REF = 'op://team-vault/postgres';
 
     it('starts pending, is resolved by op-gateway and pinned to the reported UUIDs', async () => {
-      data(await run('secrets-attach', { group: GID, instance: 'main' }));
+      data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
       let sawPendingUnpinned = false;
       stopGate = fakeOpGateway((ref) => {
         const g = grantsInPolicy()[0];
@@ -556,7 +565,7 @@ describe('ncl secrets grant / revoke', () => {
         return ref === NAME_REF ? FIXTURE_GRANT : 'silent';
       });
 
-      const res = data<{ grant: Record<string, unknown> }>(await run('secrets-grant', { group: GID, id: NAME_REF }));
+      const res = data<{ grant: Record<string, unknown> }>(await run('op-gateway-grant', { group: GID, id: NAME_REF }));
       expect(sawPendingUnpinned).toBe(true);
       expect(res.grant).toMatchObject({
         ref: NAME_REF,
@@ -580,30 +589,30 @@ describe('ncl secrets grant / revoke', () => {
     });
 
     it('refuses a name grant that resolves to an item already granted by UUID', async () => {
-      data(await run('secrets-attach', { group: GID, instance: 'main' }));
+      data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
       stopGate = fakeOpGateway(() => FIXTURE_GRANT);
-      const first = data<{ grant: { id: string } }>(await run('secrets-grant', { group: GID, id: UUID_REF }));
-      const msg = errorOf(await run('secrets-grant', { group: GID, id: NAME_REF })).message;
+      const first = data<{ grant: { id: string } }>(await run('op-gateway-grant', { group: GID, id: UUID_REF }));
+      const msg = errorOf(await run('op-gateway-grant', { group: GID, id: NAME_REF })).message;
       expect(msg).toMatch(/already granted/);
       expect(msg).toContain(first.grant.id);
       expect(grantsInPolicy().map((g) => g.id)).toEqual([first.grant.id]);
-      expect(data<{ grants: unknown[] }>(await run('secrets-list', { group: GID })).grants).toHaveLength(1);
+      expect(data<{ grants: unknown[] }>(await run('op-gateway-list', { group: GID })).grants).toHaveLength(1);
     });
 
     it.each(['not_found', 'ambiguous'])('reports %s and leaves it out of the policy', async (state) => {
-      data(await run('secrets-attach', { group: GID, instance: 'main' }));
+      data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
       stopGate = fakeOpGateway(() => ({ state, vault_uuid: '', item_uuid: '' }));
-      const res = data<{ grant: Record<string, unknown> }>(await run('secrets-grant', { group: GID, id: NAME_REF }));
+      const res = data<{ grant: Record<string, unknown> }>(await run('op-gateway-grant', { group: GID, id: NAME_REF }));
       expect(res.grant.state).toBe(state);
       expect(grantsInPolicy()).toEqual([]);
-      const listed = data<{ grants: Array<{ state: string }> }>(await run('secrets-list', { group: GID }));
+      const listed = data<{ grants: Array<{ state: string }> }>(await run('op-gateway-list', { group: GID }));
       expect(listed.grants.map((g) => g.state)).toEqual([state]);
     });
 
     it('reports pending when op-gateway does not answer in time, and list picks up the answer later', async () => {
       process.env.OP_GATEWAY_STATUS_WAIT_MS = '200';
-      data(await run('secrets-attach', { group: GID, instance: 'main' }));
-      const res = data<{ grant: Record<string, unknown> }>(await run('secrets-grant', { group: GID, id: NAME_REF }));
+      data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+      const res = data<{ grant: Record<string, unknown> }>(await run('op-gateway-grant', { group: GID, id: NAME_REF }));
       expect(res.grant.state).toBe('pending');
       expect(grantsInPolicy()).toEqual([
         { id: res.grant.id, ref: NAME_REF, vault_uuid: null, item_uuid: null, field: null },
@@ -611,7 +620,7 @@ describe('ncl secrets grant / revoke', () => {
 
       stopGate = fakeOpGateway(() => FIXTURE_GRANT);
       await new Promise((r) => setTimeout(r, 100));
-      const listed = data<{ grants: Array<Record<string, unknown>> }>(await run('secrets-list', { group: GID }));
+      const listed = data<{ grants: Array<Record<string, unknown>> }>(await run('op-gateway-list', { group: GID }));
       expect(listed.grants[0]).toMatchObject({ state: 'active', item_uuid: ITEM_UUID });
       expect(grantsInPolicy()[0]).toMatchObject({ vault_uuid: VAULT_UUID, item_uuid: ITEM_UUID });
     });
@@ -637,10 +646,10 @@ describe('ncl groups delete on an attached group', () => {
   });
 
   async function attachWithGrant(): Promise<void> {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
-    data(await run('secrets-attach', { group: OTHER, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: OTHER, instance: 'main' }));
     stopGate = fakeOpGateway(() => FIXTURE_GRANT);
-    data(await run('secrets-grant', { group: GID, id: UUID_REF }));
+    data(await run('op-gateway-grant', { group: GID, id: UUID_REF }));
     stopGate();
     stopGate = undefined;
   }
@@ -698,7 +707,7 @@ describe('ncl groups delete on an attached group', () => {
   });
 
   it('leaves OneCLI and the policy alone for a group that was never attached', async () => {
-    data(await run('secrets-attach', { group: OTHER, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: OTHER, instance: 'main' }));
     const before = onecli.calls.length;
     const res = data<{ removed: Record<string, number>; warnings?: string[] }>(await run('groups-delete', { id: GID }));
     expect(res.removed).toMatchObject({ op_gateway_attachments: 0, secret_grants: 0 });
@@ -708,16 +717,16 @@ describe('ncl groups delete on an attached group', () => {
   });
 });
 
-describe('ncl secrets remove-instance', () => {
+describe('ncl op-gateway remove-instance', () => {
   const SPARE = { ...MAIN, name: 'spare', hostname: 'op-gateway-spare' };
 
   it('refuses while groups are attached, listing them, and keeps the registry as it was', async () => {
     writeInstances([MAIN, SPARE]);
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
-    data(await run('secrets-attach', { group: OTHER, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: OTHER, instance: 'main' }));
     const before = fs.readFileSync(instancesFile(), 'utf8');
 
-    const err = errorOf(await run('secrets-remove-instance', { instance: 'main' }));
+    const err = errorOf(await run('op-gateway-remove-instance', { instance: 'main' }));
     expect(err.message).toContain(GID);
     expect(err.message).toContain(OTHER);
     expect(err.message).toMatch(/detach/);
@@ -726,26 +735,33 @@ describe('ncl secrets remove-instance', () => {
 
   it('removes an instance with no groups attached and keeps the others', async () => {
     writeInstances([MAIN, SPARE]);
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
 
-    const res = data(await run('secrets-remove-instance', { instance: 'spare' }));
+    const res = data(await run('op-gateway-remove-instance', { instance: 'spare' }));
     expect(res).toMatchObject({ removed: 'spare' });
     const left = JSON.parse(fs.readFileSync(instancesFile(), 'utf8')).instances as Array<{ name: string }>;
     expect(left.map((i) => i.name)).toEqual(['main']);
-    expect(errorOf(await run('secrets-remove-instance', { instance: 'spare' })).message).toMatch(
+    expect(errorOf(await run('op-gateway-remove-instance', { instance: 'spare' })).message).toMatch(
       /unknown op-gateway instance/,
     );
   });
 
-  it('is held for approval for an agent caller', async () => {
-    expect(errorOf(await run('secrets-remove-instance', { instance: 'main' }, agent)).code).toBe('approval-pending');
-  });
+  it.each(['group', 'global'])(
+    'is operator-only: refused for an agent at cli_scope %s, never queued',
+    async (scope) => {
+      await getDb().run('UPDATE container_configs SET cli_scope = ? WHERE agent_group_id = ?', scope, GID);
+      const err = errorOf(await run('op-gateway-remove-instance', { instance: 'main' }, agent));
+      expect(err.code).toBe('forbidden');
+      expect(err.message).toContain('operator-only');
+      expect(approvals.requestApproval).not.toHaveBeenCalled();
+    },
+  );
 });
 
-describe('ncl secrets rotate-bearer', () => {
+describe('ncl op-gateway rotate-bearer', () => {
   it('replaces the bearer in op-gateway and OneCLI: the old one stops matching, the new one is attached', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
-    data(await run('secrets-attach', { group: OTHER, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: OTHER, instance: 'main' }));
     const [oldBearer] = createdBearers();
     const otherHash = readPolicy().groups[OTHER].bearer_sha256;
     const seen: Array<{ call: string; hash: string }> = [];
@@ -755,7 +771,7 @@ describe('ncl secrets rotate-bearer', () => {
     });
     setOneCliFetchForTests(onecli.fetchImpl);
 
-    const res = data(await run('secrets-rotate-bearer', { group: GID }));
+    const res = data(await run('op-gateway-rotate-bearer', { group: GID }));
 
     const [newBearer] = createdBearers();
     expect(newBearer).toMatch(/^[0-9a-f]{64}$/);
@@ -778,11 +794,11 @@ describe('ncl secrets rotate-bearer', () => {
   });
 
   it('keeps the grants and records the new OneCLI secret, so a later detach removes it', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
-    data(await run('secrets-rotate-bearer', { group: GID }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-rotate-bearer', { group: GID }));
     onecli = fakeOneCli();
     setOneCliFetchForTests(onecli.fetchImpl);
-    data(await run('secrets-detach', { group: GID }));
+    data(await run('op-gateway-detach', { group: GID }));
     expect(onecli.calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([
       '/v1/agents/oc-alpha/grants/secrets/sec-2',
       '/v1/secrets/sec-2',
@@ -790,32 +806,32 @@ describe('ncl secrets rotate-bearer', () => {
   });
 
   it('warns with the old secret id when it cannot be deleted, and still rotates', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     setOneCliFetchForTests(fakeOneCli({ failDeletes: true, firstId: 2 }).fetchImpl);
-    const res = data<{ warnings: string[] }>(await run('secrets-rotate-bearer', { group: GID }));
+    const res = data<{ warnings: string[] }>(await run('op-gateway-rotate-bearer', { group: GID }));
     expect(res.warnings.join('\n')).toContain('sec-1');
     expect(readPolicy().groups[GID].bearer_sha256).not.toBe(undefined);
   });
 
   it('fails with a rerun hint when the new secret cannot be attached, and a rerun completes it', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     setOneCliFetchForTests(fakeOneCli({ failAttach: true, firstId: 2 }).fetchImpl);
-    expect(errorOf(await run('secrets-rotate-bearer', { group: GID })).message).toMatch(
+    expect(errorOf(await run('op-gateway-rotate-bearer', { group: GID })).message).toMatch(
       /attaching OneCLI secret sec-2 .*run rotate-bearer again/,
     );
     onecli = fakeOneCli({ firstId: 3 });
     setOneCliFetchForTests(onecli.fetchImpl);
-    data(await run('secrets-rotate-bearer', { group: GID }));
+    data(await run('op-gateway-rotate-bearer', { group: GID }));
     expect(onecli.calls.map((c) => `${c.method} ${c.path}`)).toContain('PUT /v1/agents/oc-alpha/grants/secrets/sec-3');
     expect(readPolicy().groups[GID].bearer_sha256).toBe(sha256(createdBearers()[0]));
   });
 
   it('keeps the old bearer and deletes the new secret when the policy cannot be rewritten', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     onecli = fakeOneCli({ firstId: 2 });
     setOneCliFetchForTests(onecli.fetchImpl);
     breakPolicyDir();
-    expect(errorOf(await run('secrets-rotate-bearer', { group: GID })).message).toMatch(/policy/);
+    expect(errorOf(await run('op-gateway-rotate-bearer', { group: GID })).message).toMatch(/policy/);
     const row = await getDb().get<{ onecli_secret_id: string }>(
       'SELECT onecli_secret_id FROM op_gateway_attachments WHERE agent_group_id = ?',
       GID,
@@ -828,26 +844,26 @@ describe('ncl secrets rotate-bearer', () => {
   });
 
   it('changes nothing when OneCLI cannot create the new secret', async () => {
-    data(await run('secrets-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
     const before = readPolicy();
     setOneCliFetchForTests((async () => new Response('{}', { status: 500 })) as typeof fetch);
-    expect(errorOf(await run('secrets-rotate-bearer', { group: GID })).message).toMatch(/OneCLI/);
+    expect(errorOf(await run('op-gateway-rotate-bearer', { group: GID })).message).toMatch(/OneCLI/);
     expect(readPolicy()).toEqual(before);
   });
 
   it('fails on a group that is not attached, and is held for approval for an agent', async () => {
-    expect(errorOf(await run('secrets-rotate-bearer', { group: GID })).message).toMatch(/not attached/);
-    expect(errorOf(await run('secrets-rotate-bearer', {}, agent)).code).toBe('approval-pending');
+    expect(errorOf(await run('op-gateway-rotate-bearer', { group: GID })).message).toMatch(/not attached/);
+    expect(errorOf(await run('op-gateway-rotate-bearer', {}, agent)).code).toBe('approval-pending');
   });
 });
 
-describe('ncl secrets record-token', () => {
+describe('ncl op-gateway record-token', () => {
   const DAY = 24 * 60 * 60 * 1000;
 
   it('records a 90-day expiry by default and a reminder 10 days before it', async () => {
     const t0 = Date.now();
     const res = data<{ instance: string; expires_at: string; remind_at: string }>(
-      await run('secrets-record-token', { instance: 'main' }),
+      await run('op-gateway-record-token', { instance: 'main' }),
     );
     expect(res.instance).toBe('main');
     const expires = Date.parse(res.expires_at);
@@ -857,9 +873,9 @@ describe('ncl secrets record-token', () => {
   });
 
   it('takes an explicit expiry, and recording again replaces the reminder', async () => {
-    data(await run('secrets-record-token', { instance: 'main', expires: '2027-03-15T00:00:00Z' }));
+    data(await run('op-gateway-record-token', { instance: 'main', expires: '2027-03-15T00:00:00Z' }));
     const res = data<{ expires_at: string; remind_at: string }>(
-      await run('secrets-record-token', { instance: 'main', expires: '2027-06-01T00:00:00Z' }),
+      await run('op-gateway-record-token', { instance: 'main', expires: '2027-06-01T00:00:00Z' }),
     );
     expect(res).toMatchObject({ expires_at: '2027-06-01T00:00:00.000Z', remind_at: '2027-05-22T00:00:00.000Z' });
     const rows = await getDb().all('SELECT * FROM op_gateway_connect_tokens');
@@ -868,21 +884,28 @@ describe('ncl secrets record-token', () => {
 
   it('reads a bare date as midnight in the install timezone', async () => {
     const res = data<{ expires_at: string }>(
-      await run('secrets-record-token', { instance: 'main', expires: '2027-03-15' }),
+      await run('op-gateway-record-token', { instance: 'main', expires: '2027-03-15' }),
     );
     expect(res.expires_at).toBe(parseZonedToUtc('2027-03-15T00:00:00', TIMEZONE).toISOString());
   });
 
   it('refuses an unknown instance and an unparseable date', async () => {
-    expect(errorOf(await run('secrets-record-token', { instance: 'nope' })).message).toMatch(
+    expect(errorOf(await run('op-gateway-record-token', { instance: 'nope' })).message).toMatch(
       /unknown op-gateway instance/,
     );
-    expect(errorOf(await run('secrets-record-token', { instance: 'main', expires: 'soon' })).message).toMatch(
+    expect(errorOf(await run('op-gateway-record-token', { instance: 'main', expires: 'soon' })).message).toMatch(
       /--expires/,
     );
   });
 
-  it('is held for approval for an agent caller', async () => {
-    expect(errorOf(await run('secrets-record-token', { instance: 'main' }, agent)).code).toBe('approval-pending');
-  });
+  it.each(['group', 'global'])(
+    'is operator-only: refused for an agent at cli_scope %s, never queued',
+    async (scope) => {
+      await getDb().run('UPDATE container_configs SET cli_scope = ? WHERE agent_group_id = ?', scope, GID);
+      const err = errorOf(await run('op-gateway-record-token', { instance: 'main' }, agent));
+      expect(err.code).toBe('forbidden');
+      expect(err.message).toContain('operator-only');
+      expect(approvals.requestApproval).not.toHaveBeenCalled();
+    },
+  );
 });

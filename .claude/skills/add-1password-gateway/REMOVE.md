@@ -2,7 +2,7 @@
 
 Every step is idempotent. Tear down each instance first (`op-gateway/RUNBOOK.md`, section 4,
 or `add-1password-gateway-instance/REMOVE.md`), then detach any group still attached
-(`ncl secrets list --group <id>`), and take op-connect down
+(`ncl op-gateway list --group <id>`), and take op-connect down
 (`op-gateway/scripts/connect-up.sh down`).
 
 ## 1. Revert the core edits
@@ -15,14 +15,14 @@ git apply --reverse .claude/skills/add-1password-gateway/payload/core.patch
 
 ```bash
 sed -i "/^import '\.\/op-gateway\/index\.js';$/d" src/modules/index.ts
-sed -i "/^import '\.\/secrets\.js';$/d" src/cli/resources/index.ts
+sed -i "/^import '\.\/op-gateway\.js';$/d" src/cli/resources/index.ts
 ```
 
 ## 3. Remove the copied files
 
 ```bash
 rm -rf op-gateway src/modules/op-gateway docs/op-gateway-db.md \
-  src/cli/resources/secrets.ts src/cli/resources/secrets.test.ts \
+  src/cli/resources/op-gateway.ts src/cli/resources/op-gateway.test.ts \
   src/modules/approvals/operator-notice.ts src/modules/approvals/operator-notice.test.ts
 ```
 

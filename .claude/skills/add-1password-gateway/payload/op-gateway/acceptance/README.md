@@ -47,7 +47,7 @@ grant record.
 
 ## Before you run it
 
-- Groups **A** and **B** are attached to op-gateway (`ncl secrets attach`) and
+- Groups **A** and **B** are attached to op-gateway (`ncl op-gateway attach`) and
   were restarted after you attached them. Group **C** is not attached.
 - Each of the three groups has a running agent container. Message each group
   once to start it.

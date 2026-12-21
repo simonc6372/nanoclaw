@@ -41,7 +41,7 @@ describe('agent instructions block', () => {
 
   it('treats "not granted" as a reason to request a grant', () => {
     expect(block).toContain('not granted');
-    expect(block).toContain('ncl secrets grant');
+    expect(block).toContain('ncl op-gateway grant');
   });
 
   it('is wrapped in markers so it can be removed again', () => {

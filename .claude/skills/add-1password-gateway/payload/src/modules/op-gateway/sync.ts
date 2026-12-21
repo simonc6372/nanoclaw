@@ -8,7 +8,7 @@
  *   needs_regrant (the pinned item is gone). Their UUIDs and names stay as
  *   granted; op-gateway keeps reporting drift against them.
  * - A failed policy load is reported for the instance.
- * - A Connect token recorded with `ncl secrets record-token` is reminded
+ * - A Connect token recorded with `ncl op-gateway record-token` is reminded
  *   about once, from 10 days before it expires (recording it again re-arms
  *   the reminder). The notice goes to a global admin or the owner.
  *
@@ -166,7 +166,7 @@ function tokenNotice(t: ConnectToken, now: number): string {
       : `expires on ${day} (in ${Math.ceil((expires - now) / DAY_MS)} days)`;
   return (
     `op-gateway instance ${t.instance_name}: its 1Password Connect token ${when}. ` +
-    `Issue a new token for the instance, then run: ncl secrets record-token --instance ${t.instance_name} --expires <date>`
+    `Issue a new token for the instance, then run: ncl op-gateway record-token --instance ${t.instance_name} --expires <date>`
   );
 }
 

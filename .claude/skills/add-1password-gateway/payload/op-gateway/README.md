@@ -86,7 +86,7 @@ read-only for that instance's vaults alone, is stored as its own OneCLI secret, 
 attached to that instance's OneCLI agent only — so even though both instances call the
 same `op-connect`, one cannot read the other's vaults. Which group may read which item
 within an instance is the softer layer on top, enforced by op-gateway from its policy
-file (`ncl secrets grant`). Use separate instances for sets of vaults that must not share
+file (`ncl op-gateway grant`). Use separate instances for sets of vaults that must not share
 a credential, and one instance with several groups where per-item grants are enough.
 
 Vaults are reachable only if the account's Connect server was granted them, so adding a
@@ -127,7 +127,7 @@ on its own only when no `-f` is given (`cd ~/.onecli && docker compose …`, as 
 `GATEWAY_SKIP_VERIFY_HOSTS` still lists those hosts, then recreate the gateway as the
 script prints.
 
-## Wiring a group with `ncl secrets`
+## Wiring a group with `ncl op-gateway`
 
 NanoClaw reads its op-gateway instances from `~/.config/nanoclaw/op-gateway-instances.json`:
 
@@ -142,14 +142,14 @@ NanoClaw reads its op-gateway instances from `~/.config/nanoclaw/op-gateway-inst
 by UUID, name or both; a grant naming any other vault is refused.
 
 ```
-ncl secrets attach --group <id> --instance <n>   # bearer in OneCLI, shim mount, policy
-ncl secrets grant op://<vault>/<item>[/<field>] --group <id> # by UUID or name; waits up to 5s
-ncl secrets list --group <id>                      # grants, state, UUIDs, instance
-ncl secrets revoke <grant id | ref> --group <id>
-ncl secrets detach --group <id>                    # also removes all its grants
-ncl secrets rotate-bearer --group <id>             # new bearer; old one dead at once, no restart
-ncl secrets record-token --instance <n> [--expires <date>] # Connect token expiry (default 90 days)
-ncl secrets remove-instance --instance <n>        # unregister; refused while groups are attached
+ncl op-gateway attach --group <id> --instance <n>   # bearer in OneCLI, shim mount, policy
+ncl op-gateway grant op://<vault>/<item>[/<field>] --group <id> # by UUID or name; waits up to 5s
+ncl op-gateway list --group <id>                      # grants, state, UUIDs, instance
+ncl op-gateway revoke <grant id | ref> --group <id>
+ncl op-gateway detach --group <id>                    # also removes all its grants
+ncl op-gateway rotate-bearer --group <id>             # new bearer; old one dead at once, no restart
+ncl op-gateway record-token --instance <n> [--expires <date>] # Connect token expiry (default 90 days)
+ncl op-gateway remove-instance --instance <n>        # unregister; refused while groups are attached
 ```
 
 `grant` returns the state op-gateway reported, or `pending` if it has not answered

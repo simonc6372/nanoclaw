@@ -7,7 +7,7 @@
 #      `op-connect-token-<n>` (host op-connect) and attached to that agent alone.
 # Every instance reads through the same op-connect server, so the token's vault
 # list is what separates one instance from another.
-# The token's expiry is recorded with `ncl secrets record-token`.
+# The token's expiry is recorded with `ncl op-gateway record-token`.
 #
 #   scripts/connect-token.sh <instance> --server <connect server name or id> [--expires-in 90d]
 #
@@ -82,9 +82,9 @@ done
 days=${ttl%d}
 expires=$(date -u -d "+$days days" +%Y-%m-%d)
 echo "Connect token stored as OneCLI secret $secret_name and attached to agent $agent only (expires $expires)."
-if (cd "$ROOT" && bin/ncl secrets record-token --instance "$INSTANCE" --expires "$expires" >/dev/null); then
+if (cd "$ROOT" && bin/ncl op-gateway record-token --instance "$INSTANCE" --expires "$expires" >/dev/null); then
   echo "expiry recorded; the host reminds the operator 10 days before"
 else
-  echo "run: ncl secrets record-token --instance $INSTANCE --expires $expires"
+  echo "run: ncl op-gateway record-token --instance $INSTANCE --expires $expires"
 fi
 echo "next: op-gateway/scripts/gateway-up.sh $INSTANCE"

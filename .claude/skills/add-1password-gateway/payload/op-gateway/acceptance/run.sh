@@ -119,11 +119,11 @@ make_item() {
 # reason in grant_err — ncl's own message, or the state it stopped at.
 #
 # This used to send stderr to /dev/null and report only "a grant did not become
-# active", which hid the one thing worth knowing: `ncl secrets grant` refuses a
+# active", which hid the one thing worth knowing: `ncl op-gateway grant` refuses a
 # vault the instance does not serve, and says so plainly.
 grant() {
   local res state
-  if ! res=$(ncl_json secrets grant "$2" --group "$1" 2>&1); then
+  if ! res=$(ncl_json op-gateway grant "$2" --group "$1" 2>&1); then
     grant_err=${res//$'\n'/ }
     grant_err=${grant_err:0:300}
     return 1
@@ -143,7 +143,7 @@ item() {
 }
 
 grant_field() { # <group> <grant-id> <field>
-  ncl_json secrets list --group "$1" 2>/dev/null |
+  ncl_json op-gateway list --group "$1" 2>/dev/null |
     jq -r --arg id "$2" --arg f "$3" '.data.grants[] | select(.id == $id) | .[$f] // empty'
 }
 
@@ -163,7 +163,7 @@ cleanup() {
     [ -n "${g#* }" ] || continue
     # shellcheck disable=SC2086
     set -- $g
-    "$NCL" secrets revoke "$2" --group "$1" >/dev/null 2>&1
+    "$NCL" op-gateway revoke "$2" --group "$1" >/dev/null 2>&1
   done
   for g in "${ITEMS[@]}"; do [ -n "$g" ] && "$OP" item delete "$g" --vault "$VAULT" >/dev/null 2>&1; done
   rm -rf "$WORK"
@@ -191,7 +191,7 @@ t_preflight_containers() {
 t_preflight_attached() {
   local g
   for g in "$GROUP_A" "$GROUP_B"; do
-    [ "$(ncl_json secrets list --group "$g" | jq -r '.data.attachment.instance // empty')" != "" ] ||
+    [ "$(ncl_json op-gateway list --group "$g" | jq -r '.data.attachment.instance // empty')" != "" ] ||
       { detail="$g is not attached"; return 1; }
     docker exec "$(agent_container "$g")" test -x "$SHIM" || { detail="$g has no shim; restart it"; return 1; }
   done
@@ -305,7 +305,7 @@ t_revoke() {
   local t0 t1 ms
   shim_read "$CA" "$GROUP_A" "$ref_a2"
   [ "$val_got" = "$val_a2" ] || { detail="not readable before revoke: $err"; return 1; }
-  "$NCL" secrets revoke "$gr_a2" --group "$GROUP_A" >/dev/null || { detail="revoke failed"; return 1; }
+  "$NCL" op-gateway revoke "$gr_a2" --group "$GROUP_A" >/dev/null || { detail="revoke failed"; return 1; }
   t0=$(date +%s%N)
   while :; do
     shim_read "$CA" "$GROUP_A" "$ref_a2"
@@ -393,7 +393,7 @@ check connect-direct "A has no direct route to Connect" t_connect_direct
 
 t_unattached_grants() {
   local res
-  res=$(ncl_json secrets list --group "$GROUP_C")
+  res=$(ncl_json op-gateway list --group "$GROUP_C")
   [ "$(jq -r '.data.attachment' <<<"$res")" = null ] && [ "$(jq -r '.data.grants | length' <<<"$res")" = 0 ]
 }
 t_unattached_mount() {

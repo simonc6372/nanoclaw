@@ -166,7 +166,7 @@ you choose to rename it. Three things move.
    environment variables. Renaming it is a visible change: the container becomes
    `op-gateway-<n>`, so the instance's `hostname` in the registry and the shim's default URL
    (`mounts/op-gateway-<n>/op`) must change with it, `op-gateway-<n>` must join
-   `GATEWAY_SKIP_VERIFY_HOSTS`, and each attached group needs `ncl secrets attach` re-run (for
+   `GATEWAY_SKIP_VERIFY_HOSTS`, and each attached group needs `ncl op-gateway attach` re-run (for
    the new shim mount and bearer host pattern) and a restart. Leaving the old names in place
    is supported; mixing them is what breaks.
 
@@ -176,10 +176,10 @@ its own compose project until you move it to the shared `op-connect` (section 1.
 ## 2. Per group
 
 ```
-ncl secrets attach --group <id> --instance <n>
+ncl op-gateway attach --group <id> --instance <n>
 ncl groups restart --id <id>                      # the container picks up the shim
-ncl secrets grant op://<vault>/<item>[/<field>] --group <id>
-ncl secrets list --group <id>                     # state should be active
+ncl op-gateway grant op://<vault>/<item>[/<field>] --group <id>
+ncl op-gateway list --group <id>                     # state should be active
 ```
 
 Add [agent-instructions.md](agent-instructions.md) (BEGIN to END markers) to the
@@ -193,7 +193,7 @@ Have the agent confirm with `[ -n "$(/workspace/extra/op-gateway/op read op://â€
 1. `op-gateway/scripts/connect-token.sh <n> --server <connect server>` mints the new
    token (today's date in its name), stores it as a new OneCLI secret, attaches it and
    removes the old secret. Reads switch to the new token at once; no restart.
-2. `ncl secrets record-token --instance <n> --expires <new expiry>`.
+2. `ncl op-gateway record-token --instance <n> --expires <new expiry>`.
 3. Have one group read a granted reference, then delete the old token:
    `export OP_ACCOUNT=<account>; op signin && op connect token delete <old token id> --server <server>`.
 
@@ -208,24 +208,24 @@ A token's vaults are fixed when it is minted.
 
 ### Rotate a group's bearer
 
-`ncl secrets rotate-bearer --group <id>`. The old bearer stops working at op-gateway's
+`ncl op-gateway rotate-bearer --group <id>`. The old bearer stops working at op-gateway's
 next policy reload (within a second); the new one is injected from the next request.
 No restart is needed.
 
 ### Revoke
 
-`ncl secrets revoke <grant id | ref> --group <id>`. Effective within a few seconds.
+`ncl op-gateway revoke <grant id | ref> --group <id>`. Effective within a few seconds.
 
 ## 4. Teardown
 
-Per group: `ncl secrets detach --group <id>` (drops its grants, its bearer secret and
+Per group: `ncl op-gateway detach --group <id>` (drops its grants, its bearer secret and
 the shim mount), remove the op-gateway block from its `instructions.prepend.md`, and
 restart it. `ncl groups delete` does the same cleanup on its own.
 
 Per instance, in this order:
 
-1. Detach every group (`ncl secrets list --group <id>` shows the attachment).
-2. `ncl secrets remove-instance --instance <n>` (refused while groups are attached).
+1. Detach every group (`ncl op-gateway list --group <id>` shows the attachment).
+2. `ncl op-gateway remove-instance --instance <n>` (refused while groups are attached).
 3. `op-gateway/scripts/gateway-up.sh <n> down`. Take op-connect down
    (`op-gateway/scripts/connect-up.sh down`) only when the last instance is going.
 4. Detach and delete the `op-connect-token-<n>` secret in OneCLI, then delete the `op-gateway-<n>` agent.
@@ -240,7 +240,7 @@ Per instance, in this order:
 
 Three places tell you what happened. Start with the one nearest the symptom.
 
-### `ncl secrets list --group <id>`
+### `ncl op-gateway list --group <id>`
 
 Each grant has a `state`:
 
@@ -294,7 +294,7 @@ A malformed request line gets a 400 from the HTTP server before op-gateway sees 
   the gateway. Check op-gateway-<n> is up on `onecli_onecli` and that the TLS override lists
   `op-gateway-<n>`.
 - Every read `op_error`: run the heartbeat in 1.2, then check the Connect token secret
-  is attached to op-gateway's agent and not expired (`ncl secrets record-token` keeps the
+  is attached to op-gateway's agent and not expired (`ncl op-gateway record-token` keeps the
   reminder honest).
 - Every read `op_error` and every grant `lookup failed, retrying in 30s`, while op-connect
   answers the heartbeat: the instance may be out of pids. `docker exec op-gateway-<n> sh -c true`
