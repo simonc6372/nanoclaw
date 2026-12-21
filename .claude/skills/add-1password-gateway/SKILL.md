@@ -138,6 +138,7 @@ payload/src/modules/op-gateway/index.ts -> src/modules/op-gateway/index.ts
 payload/src/modules/op-gateway/instances.ts -> src/modules/op-gateway/instances.ts
 payload/src/modules/op-gateway/lifecycle.ts -> src/modules/op-gateway/lifecycle.ts
 payload/src/modules/op-gateway/onecli.ts -> src/modules/op-gateway/onecli.ts
+payload/src/modules/op-gateway/pins.test.ts -> src/modules/op-gateway/pins.test.ts
 payload/src/modules/op-gateway/policy.ts -> src/modules/op-gateway/policy.ts
 payload/src/modules/op-gateway/status.ts -> src/modules/op-gateway/status.ts
 payload/src/modules/op-gateway/store.ts -> src/modules/op-gateway/store.ts
@@ -283,7 +284,7 @@ disk, which is why op-connect needs your session every time it starts.
 Check it answers on the gateway network (the response is a single `.`):
 
 ```nc:run effect:check
-docker run --rm --network onecli_onecli curlimages/curl:latest -sk https://op-connect:8443/heartbeat | grep -q .
+docker run --rm --network onecli_onecli docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c -sk https://op-connect:8443/heartbeat | grep -q .
 ```
 
 ## Phase 5 — create instance 1

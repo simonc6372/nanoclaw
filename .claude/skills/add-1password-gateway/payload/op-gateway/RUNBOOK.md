@@ -87,7 +87,7 @@ eval $(op signin --account <acct>.1password.com)                   # the one ses
 op-gateway/scripts/connect-bootstrap.sh --account <acct>.1password.com --item op://<vault>/<item>
 (cd ~/.onecli && docker compose up -d <gateway service>)           # with the operator's OK; the script prints it
 op-gateway/scripts/connect-up.sh
-docker run --rm --network onecli_onecli curlimages/curl:latest -sk https://op-connect:8443/heartbeat   # prints .
+docker run --rm --network onecli_onecli docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c -sk https://op-connect:8443/heartbeat   # prints .
 ```
 
 `connect-bootstrap.sh` does every install-time `op` interaction in one run: it demands a
