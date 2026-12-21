@@ -112,6 +112,7 @@ payload/op-gateway/go.mod -> op-gateway/go.mod
 payload/op-gateway/hardening_test.go -> op-gateway/hardening_test.go
 payload/op-gateway/main.go -> op-gateway/main.go
 payload/op-gateway/onecli-override.yaml.tmpl -> op-gateway/onecli-override.yaml.tmpl
+payload/op-gateway/pids_test.go -> op-gateway/pids_test.go
 payload/op-gateway/README.md -> op-gateway/README.md
 payload/op-gateway/RUNBOOK.md -> op-gateway/RUNBOOK.md
 payload/op-gateway/scripts/allow-shim-mount.sh -> op-gateway/scripts/allow-shim-mount.sh
@@ -137,6 +138,7 @@ payload/src/modules/op-gateway/docs.test.ts -> src/modules/op-gateway/docs.test.
 payload/src/modules/op-gateway/index.ts -> src/modules/op-gateway/index.ts
 payload/src/modules/op-gateway/instances.ts -> src/modules/op-gateway/instances.ts
 payload/src/modules/op-gateway/instructions.ts -> src/modules/op-gateway/instructions.ts
+payload/src/modules/op-gateway/integration.test.ts -> src/modules/op-gateway/integration.test.ts
 payload/src/modules/op-gateway/lifecycle.ts -> src/modules/op-gateway/lifecycle.ts
 payload/src/modules/op-gateway/onecli.ts -> src/modules/op-gateway/onecli.ts
 payload/src/modules/op-gateway/pins.test.ts -> src/modules/op-gateway/pins.test.ts
