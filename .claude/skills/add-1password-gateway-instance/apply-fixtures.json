@@ -1,0 +1,13 @@
+{
+  "notes": "Conformance fixtures for scripts/skill-conformance.test.ts: shaped fake values only, no real vault.",
+  "scenarios": [
+    {
+      "name": "second-instance",
+      "inputs": {
+        "instance": "2",
+        "vaults": "finance,abcdefghijklmnopqrstuvwxyz",
+        "server": "example-connect"
+      }
+    }
+  ]
+}

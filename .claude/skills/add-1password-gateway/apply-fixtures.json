@@ -1,0 +1,13 @@
+{
+  "notes": "Conformance fixtures for scripts/skill-conformance.test.ts: shaped fake values only, no real account, item or vault.",
+  "scenarios": [
+    {
+      "name": "connect-bootstrap",
+      "inputs": {
+        "account": "example.1password.com",
+        "item": "op://Example/op-connect",
+        "server": "example-connect"
+      }
+    }
+  ]
+}

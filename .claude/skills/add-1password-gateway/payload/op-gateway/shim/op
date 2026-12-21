@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Agent-side `op` for NanoClaw groups wired to op-gateway. Only `op read` is
+# supported: the value comes from op-gateway, through the OneCLI gateway, which
+# injects this group's bearer. This script holds and sends no credential.
+#
+#   op read [-n|--no-newline] op://<vault>/<item>/[<section>/]<field>
+#
+# Env: OP_GATEWAY_URL (default https://op-gateway:8443).
+set -uo pipefail
+
+usage() {
+  echo "op (op-gateway): only op read is supported: op read [-n|--no-newline] op://<vault>/<item>/<field>" >&2
+  exit 2
+}
+
+[ "${1:-}" = "read" ] || usage
+shift
+newline=1
+ref=""
+for arg in "$@"; do
+  case "$arg" in
+    -n|--no-newline) newline=0 ;;
+    -*) usage ;;
+    *) [ -z "$ref" ] || usage; ref="$arg" ;;
+  esac
+done
+[ -n "$ref" ] || usage
+
+# op-gateway is only ever reached through the OneCLI gateway, so trust its CA
+# explicitly (NanoClaw points NODE_EXTRA_CA_CERTS at it). curl otherwise needs
+# SSL_CERT_FILE, which NanoClaw sets only when it finds the host's CA bundle.
+# An explicit CURL_CA_BUNDLE still wins.
+ca=()
+if [ -z "${CURL_CA_BUNDLE:-}" ] && [ -r "${NODE_EXTRA_CA_CERTS:-}" ]; then
+  ca=(--cacert "$NODE_EXTRA_CA_CERTS")
+fi
+
+# The value is kept in memory only. A sentinel after curl's output preserves
+# trailing newlines through command substitution; the last line is the status.
+out=$(curl -sS --max-time 30 "${ca[@]}" -G --data-urlencode "ref=$ref" \
+  -w '\n%{http_code}' "${OP_GATEWAY_URL:-https://op-gateway:8443}/v1/read"; rc=$?; printf .; exit $rc)
+rc=$?
+out=${out%.}
+if [ $rc -ne 0 ]; then
+  echo "op (op-gateway): request failed (curl exit $rc)" >&2
+  exit 1
+fi
+code=${out##*$'\n'}
+body=${out%$'\n'*}
+
+case "$code" in
+  200)
+    if [ $newline -eq 1 ]; then printf '%s\n' "$body"; else printf '%s' "$body"; fi
+    ;;
+  403)
+    # Only op-gateway's two fixed 403 messages; the body is never echoed as-is.
+    case "$body" in
+      "re-grant needed: "*) echo "re-grant needed: $ref" >&2 ;;
+      *) echo "not granted: $ref" >&2 ;;
+    esac
+    exit 1
+    ;;
+  401)
+    echo "op (op-gateway): this group is not wired to op-gateway (unauthorized)" >&2
+    exit 1
+    ;;
+  *)
+    echo "op (op-gateway): op-gateway returned HTTP $code" >&2
+    exit 1
+    ;;
+esac

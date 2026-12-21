@@ -1,0 +1,45 @@
+# The install's single 1Password Connect server (api + sync). Every op-gateway
+# instance reads through this one server; each instance's own read-only token,
+# scoped to that instance's vaults, is what keeps them apart.
+#
+# Run through scripts/connect-up.sh, which reads the account and item from
+# data/op-connect/connect.env and sets the three secrets below from 1Password
+# with `op read`; none is written to disk. Project: nanoclaw-op-connect.
+#
+# The api answers on the OneCLI network as op-connect:8443 with the TLS key and
+# certificate from the operator's 1Password item. Only the OneCLI gateway talks
+# to it (injecting an instance's Connect token); no port is published.
+secrets:
+  tls_key:  { environment: OP_CONNECT_TLS_KEY }
+  tls_cert: { environment: OP_CONNECT_TLS_CERT }
+services:
+  api:
+    image: 1password/connect-api:1.8.4
+    container_name: op-connect-api
+    secrets: [tls_key, tls_cert]
+    environment:
+      OP_HTTPS_PORT: "8443"
+      OP_TLS_CERT_FILE: /run/secrets/tls_cert
+      OP_TLS_KEY_FILE: /run/secrets/tls_key
+      OP_SESSION:
+    volumes:
+      - data:/home/opuser/.op/data
+    networks:
+      onecli:
+        aliases: ["op-connect"]
+    restart: unless-stopped
+  sync:
+    image: 1password/connect-sync:1.8.4
+    container_name: op-connect-sync
+    environment:
+      OP_SESSION:
+    volumes:
+      - data:/home/opuser/.op/data
+    networks: [onecli]
+    restart: unless-stopped
+volumes:
+  data:
+networks:
+  onecli:
+    name: onecli_onecli
+    external: true

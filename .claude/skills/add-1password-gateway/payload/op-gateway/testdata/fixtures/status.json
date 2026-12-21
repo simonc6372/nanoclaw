@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "instance": "main",
+  "loaded_at": "2026-12-14T10:00:00.000Z",
+  "load": { "ok": true, "error": null },
+  "grants": {
+    "gr-alpha-db": {
+      "state": "active",
+      "vault_uuid": "vvvvvvvvvvvvvvvvvvvvvvvvv1",
+      "item_uuid": "iiiiiiiiiiiiiiiiiiiiiiiii1",
+      "vault_name": "team-vault",
+      "item_title": "postgres"
+    }
+  }
+}

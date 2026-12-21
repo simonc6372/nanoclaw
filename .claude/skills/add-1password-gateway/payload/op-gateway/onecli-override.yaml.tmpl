@@ -1,0 +1,9 @@
+# Installed by install-onecli-override.sh as ~/.onecli/docker-compose.override.yml.
+# Compose merges this file automatically, and OneCLI updates replace only
+# docker-compose.yml, so the per-host TLS skip survives an update.
+# The value is the base file's list plus op-gateway; re-run the installer if OneCLI
+# changes its own list.
+services:
+  __SERVICE__:
+    environment:
+      GATEWAY_SKIP_VERIFY_HOSTS: "__HOSTS__"

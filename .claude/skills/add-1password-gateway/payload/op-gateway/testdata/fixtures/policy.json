@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "instance": "main",
+  "groups": {
+    "ag-alpha": {
+      "bearer_sha256": "4a3f1e3c0d7c1b0e5f2a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e",
+      "grants": [
+        {
+          "id": "gr-alpha-db",
+          "ref": "op://team-vault/postgres",
+          "vault_uuid": "vvvvvvvvvvvvvvvvvvvvvvvvv1",
+          "item_uuid": "iiiiiiiiiiiiiiiiiiiiiiiii1",
+          "field": null,
+          "vault_name": "team-vault",
+          "item_title": "postgres"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,43 @@
+# One op-gateway service. Every instance reads through the install's single
+# op-connect server; OneCLI injects this instance's own Connect token, scoped to
+# this instance's vaults.
+#
+# Run through scripts/gateway-up.sh <instance>, which passes
+#   --env-file data/op-gateway-<instance>/instance.env   (paths, names; no secrets)
+#   --env-file data/op-gateway-<instance>/proxy.env      (OP_GATEWAY_PROXY_URL: a credential, mode 600)
+# Project name: nanoclaw-op-gateway-<instance>.
+services:
+  op-gateway:
+    build: ..
+    image: nanoclaw/op-gateway:local
+    container_name: op-gateway-${INSTANCE:?set INSTANCE}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      OP_GATEWAY_LISTEN: ":8443"
+      OP_GATEWAY_HOSTNAME: op-gateway-${INSTANCE}
+      OP_GATEWAY_POLICY: /policy/policy.json
+      OP_GATEWAY_STATUS: /state/status.json
+      # The child `op` talks to op-connect through OneCLI, which injects the
+      # read-only Connect token granted to this instance's OneCLI agent.
+      # op-gateway itself holds only this placeholder.
+      OP_CONNECT_HOST: https://op-connect:8443
+      OP_CONNECT_TOKEN: gateway-managed
+      HTTPS_PROXY: ${OP_GATEWAY_PROXY_URL:?set OP_GATEWAY_PROXY_URL in proxy.env}
+      NO_PROXY: ""
+      SSL_CERT_FILE: /etc/onecli/ca.pem
+      HOME: /tmp
+    tmpfs:
+      - /tmp
+    volumes:
+      - ${ONECLI_CA_FILE:?set ONECLI_CA_FILE}:/etc/onecli/ca.pem:ro
+      - ${OP_GATEWAY_POLICY_DIR:?set OP_GATEWAY_POLICY_DIR}:/policy:ro
+      - ${OP_GATEWAY_STATE_DIR:?set OP_GATEWAY_STATE_DIR}:/state
+    networks: [onecli]
+
+networks:
+  onecli:
+    name: onecli_onecli
+    external: true
