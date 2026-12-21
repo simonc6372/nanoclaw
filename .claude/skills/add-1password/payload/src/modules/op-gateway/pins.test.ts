@@ -1,5 +1,5 @@
 /**
- * Every external image the 1Password gateway installs or runs is pinned to an
+ * Every external image op-gateway installs or runs is pinned to an
  * exact version and digest, recorded once in the skill's own versions.json.
  * Fails when a Dockerfile, compose file or documented command drifts from that
  * file, or names a floating tag (`latest`, a bare major, a major.minor).
@@ -9,7 +9,7 @@ import path from 'path';
 import { describe, expect, it } from 'vitest';
 
 const repo = path.resolve(__dirname, '../../..');
-const SKILL_DIR = '.claude/skills/add-1password-gateway';
+const SKILL_DIR = '.claude/skills/add-1password';
 const read = (f: string) => fs.readFileSync(path.join(repo, f), 'utf8');
 
 /** Built locally by gateway.yaml from op-gateway/Dockerfile; never pulled. */

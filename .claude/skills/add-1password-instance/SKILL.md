@@ -1,11 +1,11 @@
 ---
-name: add-1password-gateway-instance
-description: Create an op-gateway instance on an install that already has /add-1password-gateway. Used for the first instance (as phase 5 of that skill) and for every later one. Each instance reads the install's single 1Password Connect server with its own read-only token, scoped to its own vaults, so instances cannot read each other's vaults. Use when the user wants a second, third, ... set of vaults kept apart by a separate credential, or a separate gateway for different agent groups.
+name: add-1password-instance
+description: Create an op-gateway instance on an install that already has /add-1password. Used for the first instance (as phase 5 of that skill) and for every later one. Each instance reads the install's single 1Password Connect server with its own read-only token, scoped to its own vaults, so instances cannot read each other's vaults. Use when the user wants a second, third, ... set of vaults kept apart by a separate credential, or a separate gateway for different agent groups.
 ---
 
 # Add an op-gateway instance
 
-`/add-1password-gateway` installed the code and brought up the install's single op-connect
+`/add-1password` installed the code and brought up the install's single op-connect
 server; this skill creates an instance on it. It is phase 5 of that skill for the **first**
 instance, and the whole procedure for every later one — deliberately the same path both
 times, so the one the first install depends on cannot rot. Each instance is an op-gateway
@@ -20,7 +20,7 @@ Nothing is installed here: this skill runs the instance scripts the first skill 
 test -x op-gateway/scripts/new-instance.sh && test -f src/modules/op-gateway/index.ts && test -f data/op-connect/connect.env
 ```
 
-If that fails, run `/add-1password-gateway` first (the last check is op-connect's settings).
+If that fails, run `/add-1password` first (the last check is op-connect's settings).
 
 ## Pick the instance name
 
@@ -61,7 +61,7 @@ The name of the 1Password Connect server (the same one the install already uses)
 ## Bring it up
 
 This instance's shim directory, `mounts/op-gateway-<n>`, has to be under an allowed root
-or the containers of every group attached to it refuse to start. `/add-1password-gateway`
+or the containers of every group attached to it refuse to start. `/add-1password`
 adds that root, so this normally reports that it is already covered and changes nothing;
 it is here because a later instance may be created long after, on a host whose allowlist
 has since been edited:
@@ -108,7 +108,7 @@ sleep 3 && jq -e '.load.ok == true' data/op-gateway-{{instance}}/state/status.js
 ```
 
 No NanoClaw restart is needed: the host reads the registry file on each `ncl op-gateway` call
-and sweep. Then wire groups as in `/add-1password-gateway`
+and sweep. Then wire groups as in `/add-1password`
 (`ncl op-gateway attach --group <id> --instance <n>`, restart the group, `ncl op-gateway grant …`).
 A group already attached to another instance must be detached first (`ncl op-gateway detach`),
 which drops its grants there.

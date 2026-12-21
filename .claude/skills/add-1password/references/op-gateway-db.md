@@ -1,4 +1,4 @@
-# 1Password gateway: central-DB tables
+# op-gateway: central-DB tables
 
 Tables added by the `module:op-gateway:*` migrations (`src/modules/op-gateway/db/migrations.ts`). Section numbers follow `docs/db-central.md` as of the install.
 

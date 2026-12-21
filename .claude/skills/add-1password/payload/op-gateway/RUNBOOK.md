@@ -1,4 +1,4 @@
-# 1Password gateway operator runbook
+# op-gateway operator runbook
 
 How to stand up an op-gateway instance, wire groups to it, keep it running, and take it
 down. [README.md](README.md) is the reference for behaviour, endpoints and file
@@ -28,8 +28,8 @@ formats; this file is the procedure. The two-group acceptance run is
 
 ## 1. Setup
 
-`/add-1password-gateway` (the Connect server and the first instance) and
-`/add-1password-gateway-instance` (each later instance) run these steps. One op-connect
+`/add-1password` (the Connect server and the first instance) and
+`/add-1password-instance` (each later instance) run these steps. One op-connect
 server serves the install; each instance reads through it with its own token.
 `<dir>` below is `data/op-gateway-<n>`.
 
@@ -177,13 +177,13 @@ its own compose project until you move it to the shared `op-connect` (section 1.
 
 ```
 ncl op-gateway attach --group <id> --instance <n>
-ncl groups restart --id <id>                      # the container picks up the shim
+ncl groups restart --id <id>                      # picks up the shim and instructions
 ncl op-gateway grant op://<vault>/<item>[/<field>] --group <id>
 ncl op-gateway list --group <id>                     # state should be active
 ```
 
-Add [agent-instructions.md](agent-instructions.md) (BEGIN to END markers) to the
-group's `instructions.prepend.md`, then restart the group again so it is composed in.
+`attach` adds the block in [agent-instructions.md](agent-instructions.md) to the group's
+`instructions.prepend.md`; `detach` removes it.
 Have the agent confirm with `[ -n "$(/workspace/extra/op-gateway/op read op://…)" ] && echo present`.
 
 ## 3. Operations
@@ -218,9 +218,8 @@ No restart is needed.
 
 ## 4. Teardown
 
-Per group: `ncl op-gateway detach --group <id>` (drops its grants, its bearer secret and
-the shim mount), remove the op-gateway block from its `instructions.prepend.md`, and
-restart it. `ncl groups delete` drops the group's rows itself; the module's sweep removes it
+Per group: `ncl op-gateway detach --group <id>` (drops its grants, its bearer secret,
+the shim mount and the instructions block), then restart it. `ncl groups delete` drops the group's rows itself; the module's sweep removes it
 from the policy and deletes its bearer secret within about 10 s.
 
 Per instance, in this order:

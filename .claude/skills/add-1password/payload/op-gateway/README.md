@@ -1,9 +1,9 @@
-# 1Password gateway (op-gateway)
+# op-gateway: per-group 1Password item grants
 
 Per-secret 1Password reads for NanoClaw agent groups, over 1Password Connect.
-Installed by `/add-1password-gateway`; more instances by `/add-1password-gateway-instance`.
-Setup, operations, teardown and debugging: [RUNBOOK.md](RUNBOOK.md). The block to
-add to an attached group's instructions: [agent-instructions.md](agent-instructions.md).
+Installed by `/add-1password`; more instances by `/add-1password-instance`.
+Setup, operations, teardown and debugging: [RUNBOOK.md](RUNBOOK.md). The block
+`attach` adds to a group's instructions: [agent-instructions.md](agent-instructions.md).
 
 ```
 agent `op read` shim ─curl─▶ OneCLI gateway ─(injects group bearer)─▶ op-gateway-<n>

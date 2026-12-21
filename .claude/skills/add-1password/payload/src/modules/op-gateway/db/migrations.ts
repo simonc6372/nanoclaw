@@ -1,5 +1,5 @@
 /**
- * Central-DB tables for the 1Password gateway, registered as one module
+ * Central-DB tables for op-gateway (per-group 1Password item grants), registered as one module
  * migration (`module:op-gateway:tables`) so they never collide with trunk's
  * numbered migrations.
  *

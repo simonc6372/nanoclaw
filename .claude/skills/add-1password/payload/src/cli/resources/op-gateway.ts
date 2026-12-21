@@ -3,7 +3,8 @@
  * the 1Password items it has been granted, and nothing else.
  *
  * attach mints a per-group bearer, stores it in OneCLI for the instance's
- * hostname (attached to this group only), mounts the agent-side `op` shim and
+ * hostname (attached to this group only), mounts the agent-side `op` shim, adds
+ * the agent instructions block to the group's instructions.prepend.md and
  * renders the instance policy with the bearer's sha256. detach reverses that,
  * removing the policy entry first so access ends before any cleanup can fail.
  *
@@ -25,6 +26,7 @@ import type { AdditionalMountConfig } from '../../container-config.js';
 import type { OpGatewayInstance } from '../../modules/op-gateway/instances.js';
 import { getContainerConfig, updateContainerConfigJson } from '../../db/container-configs.js';
 import { findInstance, getInstance, removeInstance } from '../../modules/op-gateway/instances.js';
+import { installInstructions, removeInstructions } from '../../modules/op-gateway/instructions.js';
 import { releaseAttachment, unregisteredWarning } from '../../modules/op-gateway/lifecycle.js';
 import { oneCliSecrets } from '../../modules/op-gateway/onecli.js';
 import { renderPolicy } from '../../modules/op-gateway/policy.js';
@@ -114,12 +116,17 @@ async function attach(args: Record<string, unknown>) {
   }
   await setShimMount(groupId, instance.shimDir);
   await renderPolicy(instance);
+  const warnings: string[] = [];
+  await installInstructions(groupId).catch((e: Error) => {
+    warnings.push(`could not add the op-gateway block to the group's instructions.prepend.md: ${e.message}`);
+  });
   return {
     agent_group_id: groupId,
     instance: instance.name,
     hostname: instance.hostname,
     created_at,
-    note: `Restart the group (ncl groups restart --id ${groupId}) so its container picks up the op shim at /workspace/extra/${SHIM_CONTAINER_PATH}/op.`,
+    note: `Restart the group (ncl groups restart --id ${groupId}) so its container picks up the op shim at /workspace/extra/${SHIM_CONTAINER_PATH}/op and its op-gateway instructions.`,
+    ...(warnings.length ? { warnings } : {}),
   };
 }
 
@@ -133,7 +140,15 @@ async function detach(args: Record<string, unknown>) {
   await deleteGroupGrants(groupId);
   const warnings = await releaseAttachment(attachment);
   await setShimMount(groupId, null);
-  return { detached: groupId, instance: attachment.instance_name, ...(warnings.length ? { warnings } : {}) };
+  await removeInstructions(groupId).catch((e: Error) => {
+    warnings.push(`could not remove the op-gateway block from the group's instructions.prepend.md: ${e.message}`);
+  });
+  return {
+    detached: groupId,
+    instance: attachment.instance_name,
+    note: `Restart the group (ncl groups restart --id ${groupId}) so its container drops the op shim and its op-gateway instructions.`,
+    ...(warnings.length ? { warnings } : {}),
+  };
 }
 
 async function list(args: Record<string, unknown>) {

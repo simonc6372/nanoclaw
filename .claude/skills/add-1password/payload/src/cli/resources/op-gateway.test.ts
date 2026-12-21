@@ -47,6 +47,7 @@ vi.mock('../../config.js', async () => {
 import { closeDb, createAgentGroup, getDb, initTestDb, runMigrations } from '../../db/index.js';
 import { ensureContainerConfig, getContainerConfig } from '../../db/container-configs.js';
 import { createSession } from '../../db/sessions.js';
+import { setInstructionsPathsForTests } from '../../modules/op-gateway/instructions.js';
 import { setOneCliFetchForTests } from '../../modules/op-gateway/onecli.js';
 import { sweepReleased } from '../../modules/op-gateway/released.js';
 import { TIMEZONE } from '../../config.js';
@@ -158,6 +159,7 @@ beforeEach(async () => {
   approvals.requestApproval.mockReset();
   onecli = fakeOneCli();
   setOneCliFetchForTests(onecli.fetchImpl);
+  setInstructionsPathsForTests({ block: BLOCK_FILE, groupsDir: GROUPS });
 
   await runMigrations(await initTestDb());
   for (const id of [GID, OTHER]) {
@@ -183,6 +185,11 @@ afterEach(async () => {
   await closeDb();
   if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
 });
+
+const BLOCK_FILE = path.resolve(__dirname, '../../../op-gateway/agent-instructions.md');
+const GROUPS = path.join(TEST_DIR, 'groups');
+const prepend = (gid = GID) => path.join(GROUPS, gid, 'instructions.prepend.md');
+const readPrepend = (gid = GID) => (fs.existsSync(prepend(gid)) ? fs.readFileSync(prepend(gid), 'utf8') : null);
 
 const mounts = async (gid = GID) => JSON.parse((await getContainerConfig(gid))!.additional_mounts) as unknown[];
 
@@ -347,6 +354,48 @@ function fakeOpGateway(answer: (ref: string) => Record<string, unknown> | 'silen
 
 const UUID_REF = `op://${VAULT_UUID}/${ITEM_UUID}`;
 let stopGate: (() => void) | undefined;
+
+describe('the agent instructions block', () => {
+  const block = () => {
+    const t = fs.readFileSync(BLOCK_FILE, 'utf8');
+    return t.slice(t.indexOf('<!-- BEGIN op-gateway -->'), t.indexOf('<!-- END op-gateway -->') + 23);
+  };
+
+  it("attach appends it after the group's own instructions; unattached groups never see it", async () => {
+    fs.mkdirSync(path.dirname(prepend()), { recursive: true });
+    fs.writeFileSync(prepend(), '# Persona\n\nBe brief.\n');
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    expect(readPrepend()).toBe(`# Persona\n\nBe brief.\n\n${block()}\n`);
+    expect(readPrepend(OTHER)).toBeNull();
+  });
+
+  it('attach creates the file when the group has none', async () => {
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    expect(readPrepend()).toBe(`${block()}\n`);
+  });
+
+  it('detach removes only the block, and a re-attach adds it once', async () => {
+    fs.mkdirSync(path.dirname(prepend()), { recursive: true });
+    fs.writeFileSync(prepend(), '# Persona\n\nBe brief.\n');
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    fs.appendFileSync(prepend(), '\nAdded later.\n');
+    const res = data(await run('op-gateway-detach', { group: GID }));
+    expect(readPrepend()).toBe('# Persona\n\nBe brief.\n\nAdded later.\n');
+    expect(String(res.note)).toMatch(/restart/i);
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    data(await run('op-gateway-detach', { group: GID }));
+    data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    expect(readPrepend()!.split('<!-- BEGIN op-gateway -->')).toHaveLength(2);
+  });
+
+  it('a missing block file still attaches, with a warning', async () => {
+    setInstructionsPathsForTests({ block: path.join(TEST_DIR, 'nope.md') });
+    const res = data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    expect(String(res.warnings)).toMatch(/instructions\.prepend\.md/);
+    expect(await mounts()).toHaveLength(1);
+    setInstructionsPathsForTests({ block: BLOCK_FILE });
+  });
+});
 
 describe('ncl op-gateway grant / revoke', () => {
   beforeEach(() => {

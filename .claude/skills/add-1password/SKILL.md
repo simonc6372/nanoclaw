@@ -1,9 +1,9 @@
 ---
-name: add-1password-gateway
-description: Install the 1Password gateway and its first op-gateway instance. Agent groups read only the 1Password items an operator grants them, over a 1Password Connect server, through the OneCLI gateway. Installs the host module, the `ncl op-gateway` commands, the Go op-gateway service, the Connect compose stack and the instance scripts, then brings up op-connect and instance 1. Use when the user wants agents to use 1Password secrets, per-group grants, or a 1Password Connect server. Further instances use /add-1password-gateway-instance.
+name: add-1password
+description: Add per-group 1Password item grants on top of the OneCLI gateway (needs /add-onecli; this is not a gateway provider). Agent groups read only the 1Password items an operator grants them, over a 1Password Connect server, through the OneCLI gateway. Installs the host module, the `ncl op-gateway` commands, the Go op-gateway service, the Connect compose stack and the instance scripts, then brings up op-connect and instance 1. Use when the user wants agents to use 1Password secrets, per-group grants, or a 1Password Connect server. Further instances use /add-1password-instance.
 ---
 
-# Add the 1Password gateway
+# Add 1Password item grants
 
 Agents never hold a 1Password credential. A group that is **attached** to an op-gateway
 instance gets a shim `op` that can only `op read`, and only for the items and fields an
@@ -23,7 +23,7 @@ op-connect. A group attaches to exactly one instance.
 
 Five phases: check the host tools, create two things in 1Password, install the code,
 bootstrap the Connect server, then create instance `1` — which is
-`/add-1password-gateway-instance`, the same skill every later instance uses. Reference:
+`/add-1password-instance`, the same skill every later instance uses. Reference:
 `op-gateway/README.md`; procedures and debugging: `op-gateway/RUNBOOK.md`.
 
 `op` is needed at three moments and an `op` session belongs to one shell, so the steps
@@ -95,10 +95,10 @@ if you would rather keep the pair on an item of its own.
 ## Phase 3 — install the payload
 
 Copy the module, the `ncl op-gateway` resource, the Go service, the compose files, the
-scripts and the docs into their normal paths.
+scripts and the operator docs into their normal paths. The module's central-DB tables are
+described in this skill's `references/op-gateway-db.md`.
 
 ```nc:copy
-payload/docs/op-gateway-db.md -> docs/op-gateway-db.md
 payload/op-gateway/acceptance/README.md -> op-gateway/acceptance/README.md
 payload/op-gateway/acceptance/deploy-test.sh -> op-gateway/acceptance/deploy-test.sh
 payload/op-gateway/acceptance/run.sh -> op-gateway/acceptance/run.sh
@@ -136,6 +136,7 @@ payload/src/modules/op-gateway/db/migrations.ts -> src/modules/op-gateway/db/mig
 payload/src/modules/op-gateway/docs.test.ts -> src/modules/op-gateway/docs.test.ts
 payload/src/modules/op-gateway/index.ts -> src/modules/op-gateway/index.ts
 payload/src/modules/op-gateway/instances.ts -> src/modules/op-gateway/instances.ts
+payload/src/modules/op-gateway/instructions.ts -> src/modules/op-gateway/instructions.ts
 payload/src/modules/op-gateway/lifecycle.ts -> src/modules/op-gateway/lifecycle.ts
 payload/src/modules/op-gateway/onecli.ts -> src/modules/op-gateway/onecli.ts
 payload/src/modules/op-gateway/pins.test.ts -> src/modules/op-gateway/pins.test.ts
@@ -285,7 +286,7 @@ docker run --rm --network onecli_onecli docker.io/curlimages/curl:8.24.0@sha256:
 ## Phase 5 — create instance 1
 
 An instance is created the same way whether it is the first or the fifth, so this phase is
-the `/add-1password-gateway-instance` skill — follow it now, with instance `1`. It prompts
+the `/add-1password-instance` skill — follow it now, with instance `1`. It prompts
 for the instance name and its vaults, prepares the directories, shim, registry entry and
 empty policy, mints the instance's read-only Connect token (the third moment `op` is
 needed, so again in the operator's signed-in shell), and starts `op-gateway-1`.
@@ -296,15 +297,15 @@ path as every later one, so that path cannot rot.
 ## Use it
 
 ```
-ncl op-gateway attach --group <id> --instance <n>        # bearer in OneCLI, shim mount, policy
-ncl groups restart --id <id>                          # the container picks up the shim
+ncl op-gateway attach --group <id> --instance <n>        # bearer in OneCLI, shim mount, policy, instructions
+ncl groups restart --id <id>                          # the container picks up the shim and instructions
 ncl op-gateway grant op://<vault>/<item>[/<field>] --group <id>
 ncl op-gateway list --group <id>                         # state should become active
 ```
 
-Add the block in `op-gateway/agent-instructions.md` (BEGIN to END markers) to the group's
-`instructions.prepend.md` and restart the group again so it is composed in. A group attaches
-to one instance only. The two-group acceptance run is `op-gateway/acceptance/README.md`.
+`attach` adds the block in `op-gateway/agent-instructions.md` to the group's
+`instructions.prepend.md`, and `detach` removes it; groups that are not attached never see
+it. A group attaches to one instance only. The two-group acceptance run is `op-gateway/acceptance/README.md`.
 
 ## Troubleshooting
 

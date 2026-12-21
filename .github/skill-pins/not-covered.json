@@ -4,55 +4,55 @@
     {
       "pin": "docker.io/library/golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef",
       "kind": "container image (Dockerfile FROM)",
-      "source": ".claude/skills/add-1password-gateway/payload/op-gateway/Dockerfile",
+      "source": ".claude/skills/add-1password/payload/op-gateway/Dockerfile",
       "why": "a base image; Dependabot's docker ecosystem could read a Dockerfile, not configured"
     },
     {
       "pin": "docker.io/1password/op:2.43.0@sha256:8e751969bdf5aa4e809486b1c49f5aff7ef342e0e4eabe7abbfc233c22543524",
       "kind": "container image (Dockerfile FROM)",
-      "source": ".claude/skills/add-1password-gateway/payload/op-gateway/Dockerfile",
+      "source": ".claude/skills/add-1password/payload/op-gateway/Dockerfile",
       "why": "a base image; Dependabot's docker ecosystem could read a Dockerfile, not configured"
     },
     {
       "pin": "go.mod",
       "kind": "gomod manifest",
-      "source": ".claude/skills/add-1password-gateway/payload/op-gateway/go.mod",
+      "source": ".claude/skills/add-1password/payload/op-gateway/go.mod",
       "why": "Dependabot can read this file itself (package-ecosystem gomod); not configured"
     },
     {
       "pin": "op-gateway-build-image=docker.io/library/golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef",
       "kind": "container image",
-      "source": ".claude/skills/add-1password-gateway/versions.json",
+      "source": ".claude/skills/add-1password/versions.json",
       "why": "read by the skill's own scripts; Dependabot does not read versions.json"
     },
     {
       "pin": "op-cli-image=docker.io/1password/op:2.43.0@sha256:8e751969bdf5aa4e809486b1c49f5aff7ef342e0e4eabe7abbfc233c22543524",
       "kind": "container image",
-      "source": ".claude/skills/add-1password-gateway/versions.json",
+      "source": ".claude/skills/add-1password/versions.json",
       "why": "read by the skill's own scripts; Dependabot does not read versions.json"
     },
     {
       "pin": "connect-api-image=docker.io/1password/connect-api:1.8.4@sha256:0f74924c55c9156b8116f59f485223b2c2d30a5148d362562aa27838159bdffa",
       "kind": "container image",
-      "source": ".claude/skills/add-1password-gateway/versions.json",
+      "source": ".claude/skills/add-1password/versions.json",
       "why": "read by the skill's own scripts; Dependabot does not read versions.json"
     },
     {
       "pin": "connect-sync-image=docker.io/1password/connect-sync:1.8.4@sha256:ca34850f2a20ca302e688a9347cdb696f29ce3bfc011d2554eff338e315c9089",
       "kind": "container image",
-      "source": ".claude/skills/add-1password-gateway/versions.json",
+      "source": ".claude/skills/add-1password/versions.json",
       "why": "read by the skill's own scripts; Dependabot does not read versions.json"
     },
     {
       "pin": "curl-image=docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c",
       "kind": "container image",
-      "source": ".claude/skills/add-1password-gateway/versions.json",
+      "source": ".claude/skills/add-1password/versions.json",
       "why": "read by the skill's own scripts; Dependabot does not read versions.json"
     },
     {
       "pin": "onecli-gateway=1.45.0",
       "kind": "version",
-      "source": ".claude/skills/add-1password-gateway/versions.json",
+      "source": ".claude/skills/add-1password/versions.json",
       "why": "read by the skill's own scripts; Dependabot does not read versions.json"
     },
     {

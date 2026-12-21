@@ -321,7 +321,7 @@ fi
 say "  op signed in, vault readable"
 
 reg=${NANOCLAW_OP_GATEWAY_INSTANCES:-$HOME/.config/nanoclaw/op-gateway-instances.json}
-[ -f "$reg" ] || die "no instance registry at $reg; run /add-1password-gateway-instance first"
+[ -f "$reg" ] || die "no instance registry at $reg; run /add-1password-instance first"
 jq -e --arg n "$instance" '.instances[] | select(.name == $n)' >/dev/null <"$reg" ||
   die "instance $instance is not in $reg"
 say "  instance $instance is registered"
