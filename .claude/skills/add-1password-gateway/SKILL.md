@@ -111,9 +111,6 @@ payload/op-gateway/gate_test.go -> op-gateway/gate_test.go
 payload/op-gateway/go.mod -> op-gateway/go.mod
 payload/op-gateway/hardening_test.go -> op-gateway/hardening_test.go
 payload/op-gateway/main.go -> op-gateway/main.go
-payload/op-gateway/migrate/migrate.sh -> op-gateway/migrate/migrate.sh
-payload/op-gateway/migrate/README.md -> op-gateway/migrate/README.md
-payload/op-gateway/migrate/swap-instructions.sh -> op-gateway/migrate/swap-instructions.sh
 payload/op-gateway/onecli-override.yaml.tmpl -> op-gateway/onecli-override.yaml.tmpl
 payload/op-gateway/README.md -> op-gateway/README.md
 payload/op-gateway/RUNBOOK.md -> op-gateway/RUNBOOK.md
@@ -140,7 +137,6 @@ payload/src/modules/op-gateway/docs.test.ts -> src/modules/op-gateway/docs.test.
 payload/src/modules/op-gateway/index.ts -> src/modules/op-gateway/index.ts
 payload/src/modules/op-gateway/instances.ts -> src/modules/op-gateway/instances.ts
 payload/src/modules/op-gateway/lifecycle.ts -> src/modules/op-gateway/lifecycle.ts
-payload/src/modules/op-gateway/migrate.test.ts -> src/modules/op-gateway/migrate.test.ts
 payload/src/modules/op-gateway/onecli.ts -> src/modules/op-gateway/onecli.ts
 payload/src/modules/op-gateway/policy.ts -> src/modules/op-gateway/policy.ts
 payload/src/modules/op-gateway/status.ts -> src/modules/op-gateway/status.ts
@@ -152,7 +148,7 @@ payload/src/modules/op-gateway/sync.ts -> src/modules/op-gateway/sync.ts
 The scripts and the shim must be executable:
 
 ```nc:run
-chmod +x op-gateway/scripts/*.sh op-gateway/shim/op op-gateway/acceptance/*.sh op-gateway/migrate/*.sh op-gateway/testdata/fakeop/op
+chmod +x op-gateway/scripts/*.sh op-gateway/shim/op op-gateway/acceptance/*.sh op-gateway/testdata/fakeop/op
 ```
 
 **Let agent containers mount the shim.** `ncl secrets attach` gives a group a read-only

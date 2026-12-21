@@ -216,12 +216,6 @@ No restart is needed.
 
 `ncl secrets revoke <grant id | ref> --group <id>`. Effective within a few seconds.
 
-### Migrate groups from per-group vaults
-
-Groups wired with their own vault, Connect token and real `op` move onto an instance
-with [migrate/README.md](migrate/README.md): `migrate.sh plan`, `grant`, a restart,
-`verify`, the manual retire steps, then `retired`.
-
 ## 4. Teardown
 
 Per group: `ncl secrets detach --group <id>` (drops its grants, its bearer secret and
