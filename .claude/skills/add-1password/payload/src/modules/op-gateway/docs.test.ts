@@ -161,3 +161,17 @@ describe('acceptance run', () => {
     expect(read('RUNBOOK.md')).toContain('acceptance/README.md');
   });
 });
+
+describe('REMOVE.md', () => {
+  const skill = path.resolve(__dirname, '../../../.claude/skills/add-1password');
+  const md = (f: string) => fs.readFileSync(path.join(skill, f), 'utf8');
+
+  it('removes every file the skill copies in', () => {
+    const copied = [...md('SKILL.md').matchAll(/^payload\/\S+ -> (\S+)$/gm)].map((m) => m[1]);
+    const rm = md('REMOVE.md').match(/^rm -rf ([\s\S]*?)\n```/m)?.[1] ?? '';
+    const removed = rm.split(/[\s\\]+/).filter(Boolean);
+    expect(copied.length).toBeGreaterThan(0);
+    const missed = copied.filter((f) => !removed.some((r) => f === r || f.startsWith(`${r}/`)));
+    expect(missed).toEqual([]);
+  });
+});

@@ -27,6 +27,7 @@ sed -i "/^import '\.\/op-gateway\.js';$/d" src/cli/resources/index.ts
 ```bash
 rm -rf op-gateway src/modules/op-gateway \
   src/cli/resources/op-gateway.ts src/cli/resources/op-gateway.test.ts \
+  src/gateway-providers/onecli-secrets.ts src/gateway-providers/onecli-secrets.test.ts \
   src/modules/approvals/operator-notice.ts src/modules/approvals/operator-notice.test.ts
 ```
 
