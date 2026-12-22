@@ -88,9 +88,6 @@ chmod 644 "$DATA/policy/policy.json"
 
 # NanoClaw registry. Names and paths only.
 mkdir -p "$(dirname "$INSTANCES_FILE")"
-# An install from before the op-gate → op-gateway rename keeps its entries.
-old=$(dirname "$INSTANCES_FILE")/op-gate-instances.json
-[ -f "$old" ] && [ ! -f "$INSTANCES_FILE" ] && mv "$old" "$INSTANCES_FILE"
 INSTANCES_FILE="$INSTANCES_FILE" INSTANCE="$INSTANCE" DATA="$DATA" SHIM="$shim_dir" \
 VAULTS="$(IFS=,; echo "${vaults[*]}")" node -e '
 const fs = require("fs"); const f = process.env.INSTANCES_FILE;

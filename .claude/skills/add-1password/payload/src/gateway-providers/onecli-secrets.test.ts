@@ -64,9 +64,9 @@ const client = (gw: ReturnType<typeof fakeOneCli>) =>
   createOneCliSecrets({ baseUrl: 'http://gw.test/', apiKey: 'mgmt-key', projectId: 'p1', fetchImpl: gw.fetch });
 
 const bearerSecret = {
-  name: 'op-gate g1',
+  name: 'op-gateway g1',
   value: VALUE,
-  hostPattern: 'op-gate-main',
+  hostPattern: 'op-gateway-main',
   headerName: 'Authorization',
   valueFormat: 'Bearer {value}',
 };
@@ -78,11 +78,11 @@ describe('OneCLI secrets client', () => {
     expect(id).toBe('sec-1');
     expect(gw.secrets.get('sec-1')).toEqual({
       id: 'sec-1',
-      name: 'op-gate g1',
+      name: 'op-gateway g1',
       type: 'generic',
       valueSource: 'inline',
       value: VALUE,
-      hostPattern: 'op-gate-main',
+      hostPattern: 'op-gateway-main',
       injectionConfig: { headerName: 'Authorization', valueFormat: 'Bearer {value}' },
     });
     expect(gw.calls[0].auth).toBe('Bearer mgmt-key');

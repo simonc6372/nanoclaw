@@ -143,36 +143,6 @@ What the scripts do, so you can do it by hand or repair it:
 - `vaults` in the registry must match the instance's token vaults, each listed by UUID and
   by name (grants by name need the name).
 
-### 1.4 Upgrading an install made before the op-gateway rename
-
-An install that ran the earlier `op-gate` layout keeps serving reads: the registry supplies
-each instance's hostname and directories, so its container may stay named `op-gate` until
-you choose to rename it. Three things move.
-
-1. Rename the registry file:
-   `mv ~/.config/nanoclaw/op-gate-instances.json ~/.config/nanoclaw/op-gateway-instances.json`
-   (`new-instance.sh` does it for you if you add an instance first).
-2. Restart NanoClaw. The module migration renames `op_gate_*` to `op_gateway_*`, carrying
-   every attachment, grant and recorded-token row; nothing is re-granted and no bearer changes.
-3. Give the instance the files the scripts now expect, so it can be restarted later. The old
-   `op-gate/.env` and `op-gate/compose.yaml` are gone:
-   - `data/op-gateway-<n>/instance.env` with `INSTANCE`, `ONECLI_CA_FILE`,
-     `OP_GATEWAY_POLICY_DIR` and `OP_GATEWAY_STATE_DIR` set to the paths the registry already
-     names for that instance;
-   - `data/op-gateway-<n>/proxy.env`, mode 600, with `OP_GATEWAY_PROXY_URL` copied from the
-     old `.env` (same OneCLI agent, same token: do not mint a new one).
-
-   `gateway-up.sh <n>` then recreates the container under its new name, on the renamed
-   environment variables. Renaming it is a visible change: the container becomes
-   `op-gateway-<n>`, so the instance's `hostname` in the registry and the shim's default URL
-   (`mounts/op-gateway-<n>/op`) must change with it, `op-gateway-<n>` must join
-   `GATEWAY_SKIP_VERIFY_HOSTS`, and each attached group needs `ncl op-gateway attach` re-run (for
-   the new shim mount and bearer host pattern) and a restart. Leaving the old names in place
-   is supported; mixing them is what breaks.
-
-Likewise, an install whose Connect server ran under a per-instance name keeps that name in
-its own compose project until you move it to the shared `op-connect` (section 1.2).
-
 ## 2. Per group
 
 ```

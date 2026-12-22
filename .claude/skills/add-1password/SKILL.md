@@ -207,8 +207,7 @@ pnpm exec vitest run src/modules/op-gateway src/cli/resources/op-gateway.test.ts
 
 ## Restart NanoClaw
 
-The host loads the module and its migrations at start. An install that predates the
-op-gate → op-gateway rename carries its grants over: the migration renames its tables.
+The host loads the module and its migrations at start.
 
 ```nc:run effect:restart
 bash setup/lib/restart.sh
