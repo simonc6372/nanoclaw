@@ -5,6 +5,7 @@
  */
 import { execFileSync } from 'child_process';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
 
@@ -173,5 +174,62 @@ describe('REMOVE.md', () => {
     expect(copied.length).toBeGreaterThan(0);
     const missed = copied.filter((f) => !removed.some((r) => f === r || f.startsWith(`${r}/`)));
     expect(missed).toEqual([]);
+  });
+});
+
+describe('ensure_ca in scripts/lib.sh', () => {
+  const PEM = '-----BEGIN CERTIFICATE-----\nMIIfake\n-----END CERTIFICATE-----\n';
+
+  /** Runs ensure_ca in a throwaway checkout with a fake `docker` on PATH. */
+  function ensureCa(opts: { agent?: boolean; onecli?: boolean }) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ensure-ca-'));
+    fs.mkdirSync(path.join(tmp, 'op-gateway/scripts'), { recursive: true });
+    fs.copyFileSync(path.join(root, 'scripts/lib.sh'), path.join(tmp, 'op-gateway/scripts/lib.sh'));
+    const bin = path.join(tmp, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(
+      path.join(bin, 'docker'),
+      `#!/bin/bash
+case "$1" in
+  ps) ${opts.agent ? "echo ncl-agent-1" : ':'} ;;
+  exec)
+    c=$2; shift 2
+    case "$c" in
+      ncl-agent-1) [ "$*" = "cat /tmp/onecli-gateway-ca.pem" ] && printf '%s' "$PEM" ;;
+      onecli) ${opts.onecli ? '' : 'exit 1;'} case "$1" in test) exit 0 ;; cat) printf '%s' "$PEM" ;; esac ;;
+      *) exit 1 ;;
+    esac ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    const out = path.join(tmp, 'data/op-gateway-x/onecli-ca.pem');
+    try {
+      execFileSync('bash', ['-c', 'source "$1"; ensure_ca "$2"', '_', path.join(tmp, 'op-gateway/scripts/lib.sh'), out], {
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PEM },
+        stdio: 'pipe',
+      });
+      return { ok: true, pem: fs.readFileSync(out, 'utf8'), mode: fs.statSync(out).mode & 0o777, err: '' };
+    } catch (e) {
+      return { ok: false, pem: '', mode: 0, err: String((e as { stderr?: Buffer }).stderr ?? '') };
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  it('copies the CA from a running agent container', () => {
+    const r = ensureCa({ agent: true, onecli: true });
+    expect(r).toMatchObject({ ok: true, pem: PEM, mode: 0o644 });
+  });
+
+  it('falls back to the OneCLI container on an install with no agent yet', () => {
+    const r = ensureCa({ agent: false, onecli: true });
+    expect(r).toMatchObject({ ok: true, pem: PEM, mode: 0o644 });
+  });
+
+  it('says where to get the CA when neither is running', () => {
+    const r = ensureCa({ agent: false, onecli: false });
+    expect(r.ok).toBe(false);
+    expect(r.err).toMatch(/pass --ca <pem>.*start OneCLI/);
   });
 });

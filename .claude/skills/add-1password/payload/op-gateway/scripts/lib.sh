@@ -140,7 +140,8 @@ load_instance() {
 }
 
 # The OneCLI gateway CA certificate (public). Copies it from an existing
-# instance or any running agent container into $1 unless it is already there.
+# instance, any running agent container, or the OneCLI container itself into $1
+# unless it is already there.
 ensure_ca() {
   local out=$1 src=${2:-}
   if [ -f "$out" ] && grep -q 'BEGIN CERTIFICATE' "$out"; then return 0; fi
@@ -153,10 +154,16 @@ ensure_ca() {
   if [ -n "$src" ]; then
     install -m 644 "$src" "$out"
   else
-    local c
+    local c onecli=${ONECLI_CONTAINER:-onecli}
     c=$(docker ps --format '{{.Names}}' | grep '^ncl-' | head -1 || true)
-    [ -n "$c" ] || die "no OneCLI CA found: pass --ca <pem>, or start an agent container so it can be copied"
-    docker exec "$c" cat /tmp/onecli-gateway-ca.pem > "$out"
+    if [ -n "$c" ]; then
+      docker exec "$c" cat /tmp/onecli-gateway-ca.pem > "$out"
+    elif docker exec "$onecli" test -f /app/data/gateway/ca.pem 2>/dev/null; then
+      # A fresh install has no agent container yet: read the CA from OneCLI itself.
+      docker exec "$onecli" cat /app/data/gateway/ca.pem > "$out"
+    else
+      die "no OneCLI CA found: pass --ca <pem>, start an agent container, or start OneCLI (container $onecli)"
+    fi
     chmod 644 "$out"
   fi
   grep -q 'BEGIN CERTIFICATE' "$out" || die "$out is not a PEM certificate"
