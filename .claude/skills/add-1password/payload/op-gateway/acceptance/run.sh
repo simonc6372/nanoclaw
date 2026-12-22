@@ -24,6 +24,7 @@ GATE_HOST=op-gateway-$INSTANCE
 GATE_URL=${GATE_URL:-https://$GATE_HOST:8443}
 CONNECT_URL=${CONNECT_URL:-https://op-connect:8443}
 RECHECK_WAIT=${RECHECK_WAIT:-150} # seconds; op-gateway rechecks items every 30 s by default
+GRANT_WAIT=${GRANT_WAIT:-90}     # seconds for a new grant to leave pending (a failed lookup retries after 30 s)
 SHIM=/workspace/extra/op-gateway/op
 
 RUN=$(date -u +%Y%m%d%H%M%S)
@@ -131,7 +132,10 @@ grant() {
   printf -v "$3" '%s' "$(jq -r '.data.grant.id // empty' <<<"$res")"
   GRANTS+=("$1 ${!3}")
   state=$(jq -r '.data.grant.state // "unknown"' <<<"$res")
-  [ "$state" = active ] || { grant_err="stopped at state $state"; return 1; }
+  # grant waits only OP_GATEWAY_STATUS_WAIT_MS (5 s) for op-gateway; a new item on a
+  # cold Connect cache can take longer, and the host sweep resolves it after that.
+  if [ "$state" = pending ] && wait_state "$1" "${!3}" active "$GRANT_WAIT"; then state=active; fi
+  [ "$state" = active ] || { grant_err="stopped at state $(grant_field "$1" "${!3}" state) after ${GRANT_WAIT} s"; return 1; }
 }
 
 # item <title> <var>: creates an item, sets <var> to its id and records it

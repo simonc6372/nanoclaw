@@ -55,6 +55,7 @@ cd "$ROOT" || exit 1
 RUNS_DIR=data/op-gateway-acceptance
 NCL=${NCL:-bin/ncl}
 OP=${OP:-op}
+ONECLI=${ONECLI:-$(command -v onecli || echo "$HOME/.local/bin/onecli")}
 
 instance=1 vault="" account="" run_id="" mode=run keep=0 skip_acceptance=0
 while [ $# -gt 0 ]; do
@@ -138,6 +139,18 @@ cleanup_run() { # <uuid>
       say "  deleted agent group $g"
     else
       say "  agent group $g already gone (or delete refused)"
+    fi
+    # Group delete does not reach OneCLI: the agent (identifier = group id) stays.
+    local oa
+    if [ -x "$ONECLI" ]; then
+      while IFS= read -r oa; do
+        [ -n "$oa" ] || continue
+        if "$ONECLI" agents delete --id "$oa" >/dev/null 2>&1; then
+          say "  deleted OneCLI agent for $g"
+        else
+          say "  could not delete OneCLI agent for $g"
+        fi
+      done < <("$ONECLI" agents list 2>/dev/null | jq -r --arg g "$g" '.data[]? | select(.identifier == $g) | .id')
     fi
   done < <(jqr '.groups[]? // empty' <"$m")
 

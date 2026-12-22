@@ -70,6 +70,7 @@ VAULT=team-vault      # a vault op-gateway's Connect token can read
 # NCL=bin/ncl  OP=op  GATE_URL=https://op-gateway:8443
 # CONNECT_URL=https://op-connect:8443
 # RECHECK_WAIT=150    # seconds to wait for drift; op-gateway rechecks every 30 s
+# GRANT_WAIT=90       # seconds for a new grant to leave pending; a failed lookup retries after 30 s
 # OUT=op-gateway-acceptance-<run>.log
 ```
 
