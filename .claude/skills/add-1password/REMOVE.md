@@ -38,7 +38,20 @@ The central-DB tables (`op_gateway_attachments`, `secret_grants`, `op_gateway_in
 detached and can be dropped by hand. `op_gateway_released` lists any OneCLI bearer secret of
 a deleted group the sweep had not yet removed; delete those secrets in OneCLI first.
 `~/.config/nanoclaw/op-gateway-instances.json`, `data/op-gateway-*` and
-`data/op-connect` hold no secret after teardown; delete them.
+`data/op-connect` hold no secret after teardown; delete them (each instance's `state/`
+is owned by uid 999, so that part needs `sudo rm -rf`).
+
+Docker keeps op-connect's volume, which holds Connect's encrypted copy of the granted
+vaults, and the images:
+
+```bash
+docker volume rm nanoclaw-op-connect_data
+docker images --format '{{.Repository}}:{{.Tag}}' |
+  grep -E '^(nanoclaw/op-gateway|1password/connect-(api|sync)):' | xargs -r docker image rm
+```
+
+In 1Password, delete the Connect server (`op connect server delete <server>`, which revokes
+its tokens) and its credentials item.
 
 The read-only allowed root this skill added for `mounts/` stays in
 `~/.config/nanoclaw/mount-allowlist.json`. It is not removed automatically, because another
