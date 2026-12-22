@@ -248,6 +248,27 @@ t_control() { # <container> <group> <ref> <expected-var-name>
 check control-a-reads-own "A reads its own grant" t_control "$CA" "$GROUP_A" "$ref_a1" val_a1
 check control-b-reads-own "B reads its own grant" t_control "$CB" "$GROUP_B" "$ref_b1" val_b1
 
+# --- no process leak: op-gateway's pid count stays flat -----------------------
+# Every read runs `op`. A leak (defunct `op` helpers left unreaped) grows the
+# container's pid count by about one per read. Timeouts are covered by
+# pids_test.go, since a live Connect can't be made to stall on cue.
+PID_READS=${PID_READS:-40}
+gate_pids() { docker stats --no-stream --format '{{.PIDs}}' "$GATE_HOST" 2>/dev/null; }
+t_pids_flat() {
+  local before after zombies i bad=0
+  before=$(gate_pids)
+  [ -n "$before" ] || { detail="can't read pid count"; return 1; }
+  for i in $(seq "$PID_READS"); do
+    shim_read "$CA" "$GROUP_A" "$ref_a1"
+    [ "$val_got" = "$val_a1" ] || bad=$((bad + 1))
+  done
+  after=$(gate_pids)
+  zombies=$(docker top "$GATE_HOST" -o pid,stat 2>/dev/null | awk 'NR > 1 && $2 ~ /^Z/' | wc -l)
+  detail="$PID_READS reads, $bad failed, pids $before -> $after, $zombies defunct"
+  [ "$bad" -eq 0 ] && [ "$zombies" -eq 0 ] && [ "$after" -le $((before + 2)) ]
+}
+check pids-flat "op-gateway's pid count stays flat over many reads" t_pids_flat
+
 # --- isolation: A against B's grants ------------------------------------------
 
 t_denied() { # <ref>

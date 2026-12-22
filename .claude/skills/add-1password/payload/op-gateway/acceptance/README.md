@@ -110,6 +110,7 @@ the grant's `last_event_notified` record.
 | | `fixtures` | Four items created and granted (A: 3, B: 1) |
 | | `control-a-reads-own` | A reads its own grant |
 | | `control-b-reads-own` | B reads its own grant |
+| No process leak | `pids-flat` | `PID_READS` (default 40) reads of A's grant: op-gateway's pid count grows by at most 2, no defunct process |
 | A can't read B's grants | `isolation-by-name` | B's item by vault and title: `not granted` |
 | | `isolation-by-uuid` | B's item by UUIDs: `not granted` |
 | | `isolation-ref-traversal` | `..` inside the ref doesn't reach B's item |

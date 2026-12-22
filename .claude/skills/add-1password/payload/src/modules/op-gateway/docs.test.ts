@@ -97,8 +97,8 @@ describe('acceptance run', () => {
     const defined = new Set([...script.matchAll(/^(\w+)\(\) \{/gm)].map((m) => m[1]));
     const known = new Set(
       (
-        'case cat chmod continue curl date declare do docker done echo else esac eval exec exit fi for grep head if ' +
-        'jq local mktemp pnpm printf read return rm set shift sleep tee test then trap true wc while'
+        'awk case cat chmod continue curl date declare do docker done echo else esac eval exec exit fi for grep head if ' +
+        'jq local mktemp pnpm printf read return rm seq set shift sleep tee test then trap true wc while'
       ).split(' '),
     );
     const called = new Set<string>();
