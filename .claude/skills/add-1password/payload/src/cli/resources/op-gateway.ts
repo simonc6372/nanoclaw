@@ -278,7 +278,10 @@ async function removeInstanceCmd(args: Record<string, unknown>) {
   await setInstanceEvent(name, null);
   return {
     removed: name,
-    note: 'Unregistered only: stop the op-gateway service and its Connect server yourself.',
+    note:
+      `Unregistered only. Finish the teardown yourself (op-gateway/RUNBOOK.md, section 4): ` +
+      `op-gateway/scripts/gateway-up.sh ${name} down, then delete the op-gateway-${name} agent and ` +
+      `op-connect-token-${name} secret in OneCLI. op-connect is shared and stays up.`,
   };
 }
 
