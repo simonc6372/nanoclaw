@@ -6,6 +6,7 @@
 #   env_kv_compose <key> <val> — KEY='value' for one the shell AND compose both read
 #   load_connect              — the install's single op-connect settings (data/op-connect/connect.env)
 #   load_instance <n>         — INSTANCE, DATA (data/op-gateway-<n>) and that instance's instance.env
+#   set_instance_env <k> <v>  — set one KEY='value' line in that instance.env
 # Never echoes a credential.
 GW=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 ROOT=$(cd "$GW/.." && pwd)
@@ -137,6 +138,17 @@ load_instance() {
   [ -f "$DATA/instance.env" ] || die "no $DATA/instance.env: run op-gateway/scripts/new-instance.sh $INSTANCE first"
   # instance.env holds paths and names only (KEY=value), no secrets.
   set -a; . "$DATA/instance.env"; set +a
+}
+
+# Sets KEY to value in the loaded instance's instance.env, replacing the line if
+# there is one. The file is read by the shell and by `docker compose --env-file`,
+# so the value is written with env_kv_compose. Replaced atomically, mode kept.
+set_instance_env() {
+  local key=$1 value=$2 f=$DATA/instance.env tmp
+  tmp=$(mktemp "$f.XXXXXX")
+  { grep -v "^$key=" "$f" || true; env_kv_compose "$key" "$value"; } > "$tmp"
+  chmod --reference="$f" "$tmp"
+  mv "$tmp" "$f"
 }
 
 # The OneCLI gateway CA certificate (public). Copies it from an existing

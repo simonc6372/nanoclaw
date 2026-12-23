@@ -95,6 +95,19 @@ Layers 2 and 3 are enforced by op-gateway and are the **soft** per-item boundary
 is enforced by 1Password and is the **hard** per-instance boundary. Put groups that must
 never share a vault on different instances.
 
+**What an instance serves is what its token can read.** NanoClaw keeps no list of an
+instance's vaults. op-gateway asks Connect for them with the same token and writes the
+result to its status file; `ncl op-gateway grant` refuses a vault that is not in it. That
+check only gives an early, readable error: it is not a boundary, because the token is. So
+there is no second list to drift from the token, and widening an instance is a change of
+token, not of a file. `add-vault` and `remove-vault` are the only way to do it from `ncl`,
+they are operator-only at every `cli_scope`, and they need the operator's own signed-in `op`
+session (the host service has none), so an agent can neither widen an instance nor cause it
+to be widened. `remove-vault` also deletes the instance's earlier tokens in 1Password; without
+that, a vault dropped from the list would stay readable to anyone holding the old token.
+The vault names and UUIDs in the status file are readable by the host user only in the sense
+that the status directory is not mounted into any agent container.
+
 ## Threats
 
 Check ids refer to `op-gateway/acceptance/run.sh`, documented in `acceptance/README.md`.

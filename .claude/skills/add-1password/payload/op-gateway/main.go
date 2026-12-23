@@ -17,6 +17,7 @@
 //	OP_GATEWAY_POLL_INTERVAL   how often the policy file is checked for changes (default 1s)
 //	OP_GATEWAY_RETRY_INTERVAL  how long a grant whose lookup failed waits before a retry (default 30s)
 //	OP_GATEWAY_RECHECK_INTERVAL how often a resolved grant's item is looked up again for drift (default 30s)
+//	OP_GATEWAY_VAULT_INTERVAL   how often Connect is asked for the vaults reported in the status file (default 10s)
 //	OP_GATEWAY_RATE_LIMIT  authenticated requests per group per minute (default 60)
 //	OP_GATEWAY_READ_TIMEOUT time allowed to read a request's headers (default 5s)
 //
@@ -52,6 +53,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"math"
@@ -62,6 +64,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -106,6 +109,14 @@ type GrantStatus struct {
 	ItemTitle string `json:"item_title,omitempty"`
 }
 
+// VaultStatus is one vault the instance's Connect token can read. It is how
+// NanoClaw learns which vaults the token covers: the token is the source of
+// truth, so the host asks rather than keeping a copy that can drift.
+type VaultStatus struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type Status struct {
 	Version  int    `json:"version"`
 	Instance string `json:"instance"`
@@ -115,6 +126,10 @@ type Status struct {
 		Error *string `json:"error"`
 	} `json:"load"`
 	Grants map[string]GrantStatus `json:"grants"`
+	// Vaults is what Connect's vault list last returned, sorted by id. nil (the key
+	// absent) means no listing has succeeded yet, which is not the same as a
+	// token that reads no vault: an empty list is reported as [].
+	Vaults *[]VaultStatus `json:"vaults,omitempty"`
 }
 
 func parsePolicy(raw []byte) (*Policy, error) {
@@ -237,6 +252,10 @@ type server struct {
 	policyPath, statusPath string
 	retryInterval          time.Duration
 	recheckInterval        time.Duration
+	vaultInterval          time.Duration
+	connectHost            string
+	connectToken           string // a placeholder; OneCLI injects the real one
+	nextVaults             time.Time
 	raw                    []byte
 	loadErr                error
 	readErr                string
@@ -391,6 +410,60 @@ func (s *server) lookup(ctx context.Context, gid string, gr Grant, r *resolution
 	}
 }
 
+// refreshVaults asks Connect which vaults the token can read and keeps the
+// answer for the status file. It runs at most every vaultInterval; a failed
+// listing keeps the previous answer, so a Connect blip does not make the host
+// think the token lost its vaults.
+func (s *server) refreshVaults(ctx context.Context) {
+	if s.vaultInterval <= 0 || time.Now().Before(s.nextVaults) {
+		return
+	}
+	s.nextVaults = time.Now().Add(s.vaultInterval)
+	vaults, err := s.listVaults(ctx)
+	if err != nil {
+		s.logger.Printf("vault list failed: %v", err)
+		return
+	}
+	s.status.Vaults = &vaults
+}
+
+// listVaults calls Connect's own API, because `op vault list` refuses to run
+// against a Connect server. The request takes the same route as op's: the
+// default transport reads HTTPS_PROXY and SSL_CERT_FILE, and OneCLI replaces
+// the placeholder token on the way.
+func (s *server) listVaults(ctx context.Context) ([]VaultStatus, error) {
+	if s.connectHost == "" {
+		return nil, errors.New("OP_CONNECT_HOST is not set")
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.opTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(s.connectHost, "/")+"/v1/vaults", nil)
+	if err != nil {
+		return nil, errors.New("OP_CONNECT_HOST is not a URL")
+	}
+	req.Header.Set("Authorization", "Bearer "+s.connectToken)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("Connect answered %d", resp.StatusCode)
+	}
+	var listed []VaultStatus
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&listed); err != nil || listed == nil {
+		return nil, errors.New("unreadable answer from Connect")
+	}
+	vaults := make([]VaultStatus, 0, len(listed))
+	for _, v := range listed {
+		if v.ID != "" {
+			vaults = append(vaults, v)
+		}
+	}
+	sort.Slice(vaults, func(i, j int) bool { return vaults[i].ID < vaults[j].ID })
+	return vaults, nil
+}
+
 // publish installs the effective policy and writes the status file if it changed.
 func (s *server) publish() {
 	states := map[string]string{}
@@ -434,6 +507,7 @@ func (s *server) watch(ctx context.Context, every time.Duration) {
 	for {
 		s.checkPolicy()
 		s.resolveGrants(ctx, true)
+		s.refreshVaults(ctx)
 		s.publish()
 		select {
 		case <-ctx.Done():
@@ -798,6 +872,10 @@ func main() {
 	if err != nil || readTimeout <= 0 {
 		logger.Fatalf("OP_GATEWAY_READ_TIMEOUT: invalid duration")
 	}
+	vaultEvery, err := time.ParseDuration(env("OP_GATEWAY_VAULT_INTERVAL", "10s"))
+	if err != nil || vaultEvery <= 0 {
+		logger.Fatalf("OP_GATEWAY_VAULT_INTERVAL: invalid duration")
+	}
 	rate, err := strconv.Atoi(env("OP_GATEWAY_RATE_LIMIT", "60"))
 	if err != nil || rate <= 0 {
 		logger.Fatalf("OP_GATEWAY_RATE_LIMIT: must be a positive number of requests per minute")
@@ -811,6 +889,9 @@ func main() {
 		statusPath:      env("OP_GATEWAY_STATUS", "/state/status.json"),
 		retryInterval:   retry,
 		recheckInterval: recheck,
+		vaultInterval:   vaultEvery,
+		connectHost:     os.Getenv("OP_CONNECT_HOST"),
+		connectToken:    os.Getenv("OP_CONNECT_TOKEN"),
 		resolved:        map[string]*resolution{},
 		rateLimit:       float64(rate),
 		buckets:         map[string]*bucket{},

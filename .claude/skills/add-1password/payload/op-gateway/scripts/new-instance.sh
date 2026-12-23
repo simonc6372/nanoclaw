@@ -86,15 +86,16 @@ chmod 644 "$DATA/policy/policy.json"
   env_kv_compose OP_GATEWAY_STATE_DIR  "$DATA/state"
 } > "$DATA/instance.env"
 
-# NanoClaw registry. Names and paths only.
+# NanoClaw registry. Names and paths only: the vaults an instance serves are whatever its
+# token can read, which op-gateway reports. `ncl op-gateway add-vault|remove-vault` change it.
 mkdir -p "$(dirname "$INSTANCES_FILE")"
 INSTANCES_FILE="$INSTANCES_FILE" INSTANCE="$INSTANCE" DATA="$DATA" SHIM="$shim_dir" \
-VAULTS="$(IFS=,; echo "${vaults[*]}")" node -e '
+node -e '
 const fs = require("fs"); const f = process.env.INSTANCES_FILE;
 const reg = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : { instances: [] };
 if (reg.instances.some((i) => i.name === process.env.INSTANCE)) { console.error("already registered: " + process.env.INSTANCE); process.exit(1); }
 reg.instances.push({ name: process.env.INSTANCE, hostname: "op-gateway-" + process.env.INSTANCE,
-  vaults: process.env.VAULTS.split(","), policyDir: process.env.DATA + "/policy",
+  policyDir: process.env.DATA + "/policy",
   statusDir: process.env.DATA + "/state", shimDir: process.env.SHIM });
 const tmp = f + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(reg, null, 2) + "\n", { mode: 0o640 }); fs.renameSync(tmp, f);
 '

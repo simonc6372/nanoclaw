@@ -339,25 +339,31 @@ jq -e --arg n "$instance" '.instances[] | select(.name == $n)' >/dev/null <"$reg
   die "instance $instance is not in $reg"
 say "  instance $instance is registered"
 
-# `ncl op-gateway grant` refuses a ref whose vault the instance does not serve, and
-# the registry holds whichever form new-instance.sh was given — the UUID or the
-# name. So --vault may be either, and what run.sh must put in its refs is the
-# form the registry lists. Resolve it here rather than let the grant fail four
-# checks into the suite with the reason hidden.
+# `ncl op-gateway grant` refuses a ref whose vault the instance does not serve. What an
+# instance serves is what its Connect token can read, which op-gateway reports in its
+# status file as UUID and name (the registry's older `vaults` list is the fallback until it
+# has). So --vault may be either form, and what run.sh must put in its refs is a form the
+# instance lists. Resolve it here rather than let the grant fail four checks into the
+# suite with the reason hidden.
 vault_id=$(jq -r '.id // empty' <"$RUN_DIR/vault.json")
 vault_name=$(jq -r '.name // empty' <"$RUN_DIR/vault.json")
+status_dir=$(jq -r --arg n "$instance" '.instances[] | select(.name == $n) | .statusDir // .policyDir' <"$reg")
+served() {
+  jq -r '.vaults[]? | .id, .name' "$status_dir/status.json" 2>/dev/null
+  jq -r --arg n "$instance" '.instances[] | select(.name == $n) | .vaults[]?' <"$reg"
+}
 VAULT_REF=""
 while IFS= read -r v; do
   [ -n "$v" ] || continue
   if [ -n "$vault_id" ] && [ "$v" = "$vault_id" ]; then VAULT_REF=$vault_id; break; fi
   if [ -n "$vault_name" ] && [ "$v" = "$vault_name" ]; then VAULT_REF=$vault_name; break; fi
-done < <(jq -r --arg n "$instance" '.instances[] | select(.name == $n) | .vaults[]?' <"$reg")
+done < <(served)
 if [ -z "$VAULT_REF" ]; then
   die "op-gateway instance $instance does not serve vault '$vault'.
 That vault is $vault_name ($vault_id); instance $instance serves:
-$(jq -r --arg n "$instance" '.instances[] | select(.name == $n) | .vaults[]? | "  " + .' <"$reg")
-Either pass one of those to --vault, or add this vault to the instance (grant it
-to the Connect server and re-mint the instance's token)."
+$(served | sort -u | sed 's/^/  /')
+Either pass one of those to --vault, or add this vault to the instance:
+  ncl op-gateway add-vault '$vault' --instance $instance"
 fi
 if [ "$VAULT_REF" = "$vault" ]; then
   say "  instance $instance serves this vault"

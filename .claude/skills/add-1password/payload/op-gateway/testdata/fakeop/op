@@ -22,5 +22,9 @@ case "${1:-}" in
     [ -f "$f" ] || { echo "[ERROR] \"$3\" isn't an item in the \"$5\" vault" >&2; exit 1; }
     cat "$f"
     ;;
+  vault)
+    # The real op refuses every vault command against a Connect server.
+    echo "[ERROR] \"op vault ${2:-}\" doesn't work with Connect." >&2; exit 1
+    ;;
   *) echo "fake op: unsupported $*" >&2; exit 2 ;;
 esac

@@ -164,9 +164,19 @@ describe('resource registration (src/cli/resources/index.ts)', () => {
       .map((c) => c.name)
       .sort();
     expect(names).toEqual(
-      ['attach', 'detach', 'grant', 'list', 'record-token', 'remove-instance', 'revoke', 'rotate-bearer'].map(
-        (v) => `op-gateway-${v}`,
-      ),
+      [
+        'add-vault',
+        'attach',
+        'detach',
+        'grant',
+        'list',
+        'record-token',
+        'remove-instance',
+        'remove-vault',
+        'revoke',
+        'rotate-bearer',
+        'vaults',
+      ].map((v) => `op-gateway-${v}`),
     );
     expect(GROUP_SCOPE_RESOURCES.has('op-gateway')).toBe(true);
   });
