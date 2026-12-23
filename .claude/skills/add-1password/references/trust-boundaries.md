@@ -46,11 +46,11 @@ What still holds:
 ## Credential flows
 
 ```
-                     ┌──────────────── host (operator) ─────────────────┐
+                     ┌──────────────── host (operator) ───────────────────┐
                      │  op session ──(env only)──▶ op-connect credentials │
                      │  NanoClaw DB: bearer_sha256, grants, secret ids    │
                      │  policy file (0644, host-written): hashes + grants │
-                     └──────────────────────────┬────────────────────────┘
+                     └──────────────────────────┬─────────────────────────┘
                                                 │ read-only mount
 agent container                                 ▼
   op read op://v/i/f ─▶ shim ─▶ OneCLI ──[+ group bearer]──▶ op-gateway-<n>
