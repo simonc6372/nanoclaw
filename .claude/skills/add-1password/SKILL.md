@@ -5,6 +5,12 @@ description: Add per-group 1Password item grants on top of the OneCLI gateway (n
 
 # Add 1Password item grants
 
+> **This skill relaxes a NanoClaw security guarantee.** `docs/SECURITY.md` §4 says real
+> credentials never enter containers. Here, a group receives the **plaintext** value of every
+> 1Password item or field it is granted, and a compromised or prompt-injected agent can leak
+> it. Read [`references/trust-boundaries.md`](references/trust-boundaries.md) before you
+> install this skill or grant anything.
+
 Agents never hold a 1Password credential. A group that is **attached** to an op-gateway
 instance gets a shim `op` that can only `op read`, and only for the items and fields an
 operator **granted** it with `ncl op-gateway grant`:

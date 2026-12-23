@@ -5,6 +5,10 @@ description: Create an op-gateway instance on an install that already has /add-1
 
 # Add an op-gateway instance
 
+> A group attached to an instance receives the plaintext values it is granted. See
+> `/add-1password`'s [`references/trust-boundaries.md`](../add-1password/references/trust-boundaries.md)
+> for what that means and how to split instances by sensitivity.
+
 `/add-1password` installed the code and brought up the install's single op-connect
 server; this skill creates an instance on it. It is phase 5 of that skill for the **first**
 instance, and the whole procedure for every later one — deliberately the same path both
