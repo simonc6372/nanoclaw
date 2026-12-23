@@ -440,6 +440,56 @@ func TestStatusFileMatchesFixtureShape(t *testing.T) {
 	})
 }
 
+func statusVaults(t *testing.T, g *gate) []any {
+	t.Helper()
+	v, _ := readStatus(t, g)["vaults"].([]any)
+	return v
+}
+
+// The token is the source of truth for which vaults an instance serves: the
+// gateway reports what `op vault list` returns, sorted by id, and keeps the
+// previous answer when a listing fails.
+func TestStatusReportsTheVaultsTheTokenCanRead(t *testing.T) {
+	gt := startGate(t, fixturePolicy(t), "OP_GATEWAY_VAULT_INTERVAL=100ms")
+	vaultsPath := filepath.Join(gt.fakeOpDir, "vaults.json")
+	writeFile(t, vaultsPath, `[{"id":"vvvvvvvvvvvvvvvvvvvvvvvvv2","name":"other-vault"},{"id":"vvvvvvvvvvvvvvvvvvvvvvvvv1","name":"team-vault"}]`)
+	eventually(t, 5*time.Second, "vaults in status", func() bool { return len(statusVaults(t, gt)) == 2 })
+	got := statusVaults(t, gt)
+	first := got[0].(map[string]any)
+	if first["id"] != "vvvvvvvvvvvvvvvvvvvvvvvvv1" || first["name"] != "team-vault" {
+		t.Fatalf("vaults not sorted by id: %v", got)
+	}
+
+	// A token narrowed to one vault is reported as soon as the next listing runs.
+	writeFile(t, vaultsPath, `[{"id":"vvvvvvvvvvvvvvvvvvvvvvvvv1","name":"team-vault"}]`)
+	eventually(t, 5*time.Second, "vault removal in status", func() bool { return len(statusVaults(t, gt)) == 1 })
+
+	// A failed listing keeps the last answer.
+	if err := os.Remove(vaultsPath); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(400 * time.Millisecond)
+	if v := statusVaults(t, gt); len(v) != 1 {
+		t.Fatalf("a failed listing changed the report: %v", v)
+	}
+
+	// A token that reads nothing is reported as an empty list, not as silence.
+	writeFile(t, vaultsPath, `[]`)
+	eventually(t, 5*time.Second, "empty list in status", func() bool {
+		v, ok := readStatus(t, gt)["vaults"].([]any)
+		return ok && len(v) == 0
+	})
+}
+
+// A gateway whose op cannot list vaults omits the key rather than reporting [].
+func TestStatusOmitsVaultsUntilAListingSucceeds(t *testing.T) {
+	g := startGate(t, fixturePolicy(t), "OP_GATEWAY_VAULT_INTERVAL=100ms")
+	time.Sleep(400 * time.Millisecond)
+	if _, ok := readStatus(t, g)["vaults"]; ok {
+		t.Fatal("status reported vaults although op vault list failed")
+	}
+}
+
 // The host user that reads status.json is not op-gateway's uid; it holds no secrets.
 func TestStatusFileIsWorldReadable(t *testing.T) {
 	g := startGate(t, fixturePolicy(t))

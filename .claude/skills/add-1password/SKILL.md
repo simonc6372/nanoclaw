@@ -129,6 +129,7 @@ payload/op-gateway/scripts/gateway-up.sh -> op-gateway/scripts/gateway-up.sh
 payload/op-gateway/scripts/lib.sh -> op-gateway/scripts/lib.sh
 payload/op-gateway/scripts/new-instance.sh -> op-gateway/scripts/new-instance.sh
 payload/op-gateway/scripts/onecli-skip-verify.sh -> op-gateway/scripts/onecli-skip-verify.sh
+payload/op-gateway/scripts/set-vaults.sh -> op-gateway/scripts/set-vaults.sh
 payload/op-gateway/shim/op -> op-gateway/shim/op
 payload/op-gateway/testdata/fakeop/op -> op-gateway/testdata/fakeop/op
 payload/op-gateway/testdata/fixtures/policy.json -> op-gateway/testdata/fixtures/policy.json
@@ -150,12 +151,14 @@ payload/src/modules/op-gateway/onecli.ts -> src/modules/op-gateway/onecli.ts
 payload/src/modules/op-gateway/pins.test.ts -> src/modules/op-gateway/pins.test.ts
 payload/src/modules/op-gateway/policy.ts -> src/modules/op-gateway/policy.ts
 payload/src/modules/op-gateway/released.ts -> src/modules/op-gateway/released.ts
+payload/src/modules/op-gateway/set-vaults-script.test.ts -> src/modules/op-gateway/set-vaults-script.test.ts
 payload/src/modules/op-gateway/status.ts -> src/modules/op-gateway/status.ts
 payload/src/modules/op-gateway/store.ts -> src/modules/op-gateway/store.ts
 payload/src/modules/op-gateway/sweep-timer.test.ts -> src/modules/op-gateway/sweep-timer.test.ts
 payload/src/modules/op-gateway/sweep.test.ts -> src/modules/op-gateway/sweep.test.ts
 payload/src/modules/op-gateway/sweep.ts -> src/modules/op-gateway/sweep.ts
 payload/src/modules/op-gateway/sync.ts -> src/modules/op-gateway/sync.ts
+payload/src/modules/op-gateway/vaults.ts -> src/modules/op-gateway/vaults.ts
 ```
 
 The scripts and the shim must be executable:
@@ -310,7 +313,16 @@ ncl op-gateway grant op://<vault>/<item>[/<field>] --group <id>
 ncl op-gateway list --group <id>                         # state should become active
 ncl op-gateway list --all                                # operator: every group's grants and attachments
 ncl op-gateway list --item op://<vault>/<item>[/<field>] # operator: which groups can read it
+ncl op-gateway vaults [--instance <n>]                   # operator: the vaults an instance serves
+ncl op-gateway add-vault <vault> --instance <n> [--server <connect server>]   # operator: serve another vault
+ncl op-gateway remove-vault <vault> --instance <n>       # operator: stop serving one
 ```
+
+An instance serves exactly the vaults its Connect token can read; op-gateway reports them
+and `grant` checks against that report. `add-vault` and `remove-vault` mint a replacement
+token, swap it into OneCLI and delete the earlier token (`op-gateway/scripts/set-vaults.sh`).
+Minting needs an `op` session, which the host service does not have: from the host
+they stop before changing anything and print the command to run from your signed-in shell.
 
 `attach` adds the block in `op-gateway/agent-instructions.md` to the group's
 `instructions.prepend.md`, and `detach` removes it; groups that are not attached never see
@@ -322,6 +334,12 @@ it. A group attaches to one instance only. The two-group acceptance run is `op-g
   on the device, then re-run the same script; nothing was changed.
 - **`op connect token create` refuses a vault:** the Connect server was not granted it. Run
   `op connect vault grant --server <server> --vault <vault>`, then re-run the script.
+  (`add-vault` does this grant itself.)
+- **`grant` says a vault "is not served":** the instance's token cannot read it. Add it with
+  `ncl op-gateway add-vault <vault> --instance <n>`; `ncl op-gateway vaults` shows what is served.
+- **`grant` says the instance "has not reported which vaults":** op-gateway is not running, or
+  is an older build that does not report them. Start it (`op-gateway/scripts/gateway-up.sh <n>`);
+  rebuild it after updating the skill.
 - **Every read is `502 op read failed` (`op_error`):** the instance's Connect token. Check it
   is attached to the `op-gateway-<n>` OneCLI agent only, covers the vault, has not expired,
   and that the TLS-skip list in `~/.onecli/docker-compose.override.yml` lists `op-connect`.

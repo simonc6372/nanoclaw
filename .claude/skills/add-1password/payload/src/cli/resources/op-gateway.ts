@@ -18,6 +18,11 @@
  * rotate-bearer replaces a group's bearer in place; remove-instance
  * unregisters an instance no group uses; record-token records when an
  * instance's Connect token expires, for the sweep's reminder.
+ *
+ * An instance serves the vaults its Connect token can read, as op-gateway
+ * reports them. vaults shows them; add-vault and remove-vault change them by
+ * minting a replacement token (op-gateway/scripts/set-vaults.sh) and wait for
+ * the gateway to report the new set.
  */
 import crypto from 'crypto';
 
@@ -32,6 +37,16 @@ import { releaseAttachment, unregisteredWarning } from '../../modules/op-gateway
 import { oneCliSecrets } from '../../modules/op-gateway/onecli.js';
 import { renderPolicy } from '../../modules/op-gateway/policy.js';
 import { readStatus, UUID_RE } from '../../modules/op-gateway/status.js';
+import {
+  checkVaultArg,
+  EXIT_NO_OP_SESSION,
+  findServedVault,
+  runSetVaults,
+  servedVaults,
+  shellCommand,
+  vaultMatches,
+  vaultWaitMs,
+} from '../../modules/op-gateway/vaults.js';
 import { syncInstance } from '../../modules/op-gateway/sync.js';
 import {
   deleteAttachment,
@@ -402,6 +417,129 @@ async function recordToken(args: Record<string, unknown>) {
   return { instance: name, expires_at: row.expires_at, remind_at: row.remind_at };
 }
 
+/** The vault argument of add-vault / remove-vault: `--vault`, or the positional. */
+function vaultArg(args: Record<string, unknown>): string {
+  return checkVaultArg(args.vault ?? args.id);
+}
+
+function instanceArg(args: Record<string, unknown>): OpGatewayInstance {
+  const name = args.instance;
+  if (typeof name !== 'string' || !name) throw new Error('--instance is required');
+  return getInstance(name);
+}
+
+/** The vaults an instance serves: what its Connect token can read, as op-gateway reports them. */
+async function vaults(args: Record<string, unknown>) {
+  const instances = args.instance === undefined ? loadInstances() : [instanceArg(args)];
+  return {
+    instances: instances.map((i) => {
+      const served = servedVaults(i);
+      return {
+        instance: i.name,
+        source: served.source,
+        vaults: served.vaults,
+        ...(served.source === 'registry'
+          ? { note: "op-gateway has not reported its vaults; this is the registry's older hand-kept list." }
+          : {}),
+        ...(served.source === 'none' ? { note: 'op-gateway has not reported its vaults yet; is it running?' } : {}),
+      };
+    }),
+  };
+}
+
+/** Live grants on `instance` that name a vault matching any of `typed`. */
+async function grantsOnVault(instance: OpGatewayInstance, typed: string[]): Promise<Grant[]> {
+  const status = readStatus(instance);
+  const held: Grant[] = [];
+  for (const g of await listAllGrants()) {
+    if (!isLive(g) || g.instance_name !== instance.name) continue;
+    const view = grantView(g, status.grants.get(g.id));
+    const vaultNames = names(
+      g.vault_uuid,
+      g.vault_name,
+      view.renamed_to?.vault_name ?? undefined,
+      parseGrantRef(g.ref).vault,
+    );
+    if (vaultNames.some((n) => typed.includes(n))) held.push(g);
+  }
+  return held;
+}
+
+async function changeVaults(action: 'add' | 'remove', args: Record<string, unknown>) {
+  const instance = instanceArg(args);
+  const vault = vaultArg(args);
+  const server = optString(args, 'server');
+  const before = servedVaults(instance);
+  const known = findServedVault(before, vault);
+
+  if (action === 'add' && known && before.source === 'token') {
+    return {
+      instance: instance.name,
+      changed: false,
+      vault: known,
+      note: `${instance.name} already serves ${known.name || known.id}`,
+    };
+  }
+  if (action === 'remove') {
+    if (before.source === 'token') {
+      if (!known) throw new Error(`op-gateway instance ${instance.name} does not serve vault ${vault}`);
+      if (before.vaults.length === 1) {
+        throw new Error(
+          `${known.name || known.id} is the only vault op-gateway instance ${instance.name} serves; ` +
+            `removing it would leave a token that reads nothing (to retire the instance: ncl op-gateway remove-instance)`,
+        );
+      }
+    }
+    const held = await grantsOnVault(instance, [vault, ...(known ? [known.id, known.name].filter(Boolean) : [])]);
+    if (held.length) {
+      throw new Error(
+        `${held.length} grant(s) on vault ${vault} are still held (${held.map((g) => `${g.id} for ${g.agent_group_id}`).join(', ')}); ` +
+          `revoke them first (ncl op-gateway revoke <id> --group <group-id>), then remove the vault`,
+      );
+    }
+  }
+
+  const run = { instance: instance.name, action, vault, ...(server ? { server } : {}) };
+  const result = await runSetVaults(run);
+  if (result.code === EXIT_NO_OP_SESSION) {
+    throw new Error(
+      `nothing was changed: 1Password's op is not signed in for the NanoClaw host, and minting the token needs it. ` +
+        `From a shell where you are signed in (eval $(op signin --account <account>)), run: ${shellCommand(run)}`,
+    );
+  }
+  if (result.code !== 0) {
+    throw new Error(`set-vaults.sh failed (exit ${result.code}):\n${result.output.split('\n').slice(-15).join('\n')}`);
+  }
+
+  // The token changed at once; wait for the gateway to report it.
+  const deadline = Date.now() + vaultWaitMs();
+  const reflected = () => {
+    const s = servedVaults(instance);
+    if (s.source !== 'token') return false;
+    const hit = s.vaults.some((v) => (known ? v.id === known.id : vaultMatches(v, vault)));
+    return action === 'add' ? hit : !hit;
+  };
+  while (!reflected() && Date.now() < deadline) await new Promise((res) => setTimeout(res, 250));
+  const after = servedVaults(instance);
+  return {
+    instance: instance.name,
+    changed: true,
+    action,
+    vaults: after.vaults,
+    log: result.output.split('\n').slice(-12),
+    ...(reflected()
+      ? {}
+      : {
+          note:
+            `The token was replaced, but op-gateway has not reported the new vault list yet. ` +
+            `Check ncl op-gateway vaults --instance ${instance.name} shortly; if it never changes, check docker logs op-gateway-${instance.name}.`,
+        }),
+  };
+}
+
+const addVault = (args: Record<string, unknown>) => changeVaults('add', args);
+const removeVault = (args: Record<string, unknown>) => changeVaults('remove', args);
+
 const REF_FORM = 'expected op://<vault>/<item>[/<field>]';
 
 /**
@@ -469,8 +607,20 @@ async function grant(args: Record<string, unknown>, ctx: CallerContext) {
   const instance = await requireAttachedInstance(groupId);
   const { vault, item, field } = parseGrantRef(ref);
   const refStr = ref as string;
-  if (!instance.vaults.includes(vault)) {
-    throw new Error(`vault ${vault} is not served by op-gateway instance ${instance.name}`);
+  const served = servedVaults(instance);
+  if (served.source === 'none') {
+    throw new Error(
+      `op-gateway instance ${instance.name} has not reported which vaults its token can read yet; ` +
+        `is it running? (op-gateway/scripts/gateway-up.sh ${instance.name})`,
+    );
+  }
+  if (!findServedVault(served, vault)) {
+    // Only the operator is told how to widen the instance; an agent is told what is wrong.
+    const fix =
+      ctx.caller === 'host'
+        ? `; add it with: ncl op-gateway add-vault ${JSON.stringify(vault)} --instance ${instance.name}`
+        : '';
+    throw new Error(`vault ${vault} is not served by op-gateway instance ${instance.name}${fix}`);
   }
   const byUuid = UUID_RE.test(vault) && UUID_RE.test(item);
   const dup = (await listGroupGrants(groupId)).find(
@@ -585,6 +735,33 @@ registerResource({
         'Unregister an op-gateway instance from the instance registry. Refused while any group is attached to it. Use --instance.',
       examples: ['ncl op-gateway remove-instance --instance main'],
       handler: removeInstanceCmd,
+    },
+    'add-vault': {
+      access: 'approval',
+      hostOnly: true,
+      description:
+        'Serve another vault from an op-gateway instance: checks the vault exists, lets the Connect server read it, mints a replacement Connect token that covers it, swaps it into OneCLI and deletes the earlier token. Needs a signed-in `op` (otherwise nothing changes and the command to run from your shell is printed). Use --instance; --server <connect server> the first time. Positional or --vault: name or UUID.',
+      examples: [
+        'ncl op-gateway add-vault team-vault --instance main --server my-connect',
+        'ncl op-gateway add-vault --vault team-vault --instance main',
+      ],
+      handler: addVault,
+    },
+    'remove-vault': {
+      access: 'approval',
+      hostOnly: true,
+      description:
+        "Stop serving a vault from an op-gateway instance: mints a replacement Connect token without it, swaps it into OneCLI and deletes the earlier token, so the vault is out of reach. Refused while any group holds a grant on the vault or if it is the instance's only vault. Same requirements as add-vault.",
+      examples: ['ncl op-gateway remove-vault team-vault --instance main'],
+      handler: removeVault,
+    },
+    vaults: {
+      access: 'open',
+      hostOnly: true,
+      description:
+        'Show the vaults an op-gateway instance serves: what its Connect token can read, as op-gateway reports them. Without --instance, every instance.',
+      examples: ['ncl op-gateway vaults', 'ncl op-gateway vaults --instance main'],
+      handler: vaults,
     },
     'record-token': {
       access: 'approval',

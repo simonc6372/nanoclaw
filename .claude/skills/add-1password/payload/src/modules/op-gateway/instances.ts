@@ -3,13 +3,16 @@
  * policy files for. Operators edit the registry file (OP_GATEWAY_INSTANCES_PATH) by hand; NanoClaw
  * never starts or stops op-gateway itself.
  *
- *   { "instances": [ { "name": "main", "hostname": "op-gateway", "vaults": ["<uuid>", "<name>"],
+ *   { "instances": [ { "name": "main", "hostname": "op-gateway",
  *                      "policyDir": "...", "statusDir": "...", "shimDir": "..." } ] }
  *
- * `vaults` lists the vaults the instance's Connect token can read, by UUID,
- * name, or both (a grant names its vault one way or the other). `statusDir`
- * defaults to `policyDir`. `shimDir` holds the agent-side `op` shim and is
- * mounted read-only into attached groups.
+ * Which vaults an instance serves is not recorded here: it is whatever its
+ * Connect token can read, which op-gateway reports in its status file (see
+ * vaults.ts). `vaults` is an optional, older field that lists them by UUID or
+ * name; it is only consulted while a gateway has not reported its vaults yet, so
+ * an instance registered before the gateway reported them keeps working.
+ * `statusDir` defaults to `policyDir`. `shimDir` holds the agent-side `op` shim
+ * and is mounted read-only into attached groups.
  */
 import fs from 'fs';
 import os from 'os';
@@ -38,6 +41,7 @@ const registryPath = () => pathForTests ?? OP_GATEWAY_INSTANCES_PATH;
 export interface OpGatewayInstance {
   name: string;
   hostname: string;
+  /** The older, hand-kept list: a fallback for a gateway that has not reported its vaults. */
   vaults: string[];
   policyDir: string;
   statusDir: string;
@@ -76,7 +80,10 @@ function validate(entry: unknown, i: number): OpGatewayInstance {
   if (!NAME_RE.test(name)) throw new Error(`${where}.name must match ${NAME_RE}`);
   const hostname = str('hostname');
   if (!HOST_RE.test(hostname)) throw new Error(`${where}.hostname is not a hostname`);
-  if (!Array.isArray(e.vaults) || !e.vaults.every((v) => typeof v === 'string' && v !== '')) {
+  if (
+    e.vaults !== undefined &&
+    (!Array.isArray(e.vaults) || !e.vaults.every((v) => typeof v === 'string' && v !== ''))
+  ) {
     throw new Error(`${where}.vaults must be a list of vault UUIDs or names`);
   }
   const policyDir = absDir('policyDir', str('policyDir'));
@@ -84,7 +91,7 @@ function validate(entry: unknown, i: number): OpGatewayInstance {
   return {
     name,
     hostname,
-    vaults: e.vaults as string[],
+    vaults: (e.vaults as string[] | undefined) ?? [],
     policyDir,
     statusDir,
     shimDir: absDir('shimDir', str('shimDir')),

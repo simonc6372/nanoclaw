@@ -71,6 +71,7 @@ shell** — not from an agent, which does not inherit it:
 | Bootstrap: validate the item, store the TLS pair | `connect-bootstrap.sh` | once |
 | Start op-connect — it reads the item at **every** start | `connect-up.sh` | every restart |
 | Mint or rotate an instance's Connect token | `connect-token.sh` | per instance, each 90-day rotation |
+| Add or remove a vault of an instance (replaces its token) | `set-vaults.sh` | when the vault set changes |
 
 ```
 eval $(op signin --account <acct>.1password.com)
@@ -108,7 +109,7 @@ earlier, is only ever presented by this install's internal `op-connect` listener
 ### 1.3 Add an instance
 
 ```
-op-gateway/scripts/new-instance.sh <n> --vaults <v1>,<v2>          # each vault by name and UUID
+op-gateway/scripts/new-instance.sh <n> --vaults <v1>,<v2>          # each vault by name or UUID
 (cd ~/.onecli && docker compose up -d <gateway service>)           # with the operator's OK, if the skip list changed
 op-gateway/scripts/connect-token.sh <n> --server <connect server name>   # also records the expiry with ncl
 op-gateway/scripts/gateway-up.sh <n>
@@ -140,8 +141,8 @@ What the scripts do, so you can do it by hand or repair it:
   (host pattern `op-connect`), attached to that agent alone. That attachment is the
   boundary between instances: check `onecli agents grants list --id <agent id>` lists
   exactly this instance's token, and that no group's agent holds any `op-connect` secret.
-- `vaults` in the registry must match the instance's token vaults, each listed by UUID and
-  by name (grants by name need the name).
+- The registry does not list vaults. The instance serves what its token can read, as op-gateway
+  reports it (`ncl op-gateway vaults`); grants by name or by UUID both check against that.
 
 ## 2. Per group
 
@@ -162,19 +163,32 @@ Have the agent confirm with `[ -n "$(/workspace/extra/op-gateway/op read op://�
 
 1. `op-gateway/scripts/connect-token.sh <n> --server <connect server>` mints the new
    token (today's date in its name), stores it as a new OneCLI secret, attaches it and
-   removes the old secret. Reads switch to the new token at once; no restart.
+   removes the old secret. Reads switch to the new token at once; no restart. Add
+   `--revoke-old` to delete the instance's earlier tokens in 1Password as well (step 3 below
+   by hand otherwise). The server is remembered after the first run.
 2. `ncl op-gateway record-token --instance <n> --expires <new expiry>`.
 3. Have one group read a granted reference, then delete the old token:
    `export OP_ACCOUNT=<account>; op signin && op connect token delete <old token id> --server <server>`.
 
-### Add a vault
+### Add or remove a vault
 
-A token's vaults are fixed when it is minted.
+A token's vaults are fixed when it is minted, so this replaces the token.
 
-1. `op connect vault grant --server <server> --vault <vault>` if the server can't see it yet.
-2. Rotate the Connect token (above), minting the new one with **all** the vaults (update `OP_CONNECT_VAULTS` in `data/op-gateway-<n>/instance.env` first).
-3. Add the vault's name and UUID to the instance's `vaults` in `op-gateway-instances.json`. Until
-   then, `grant` refuses references to it.
+```
+eval $(op signin --account <account>)
+op-gateway/scripts/set-vaults.sh <n> add <vault> [--server <connect server>]
+op-gateway/scripts/set-vaults.sh <n> remove <vault>
+```
+
+or `ncl op-gateway add-vault|remove-vault <vault> --instance <n>`, which runs the same script
+and, when the host has no `op` session, prints the line above instead of changing anything.
+`add` also grants the Connect server read access to the vault. `remove` is refused while a
+group holds a grant on the vault (`ncl op-gateway list --vault <vault>`; revoke them first)
+and for an instance's last vault. Both delete the instance's earlier Connect tokens in
+1Password. Check with `ncl op-gateway vaults --instance <n>` (the gateway reports within 10 s).
+
+If a run fails after the token was minted, re-run it: the script starts from what the gateway
+reports, so it does not double-add or double-remove.
 
 ### Rotate a group's bearer
 
@@ -220,7 +234,7 @@ Each grant has a `state`:
 | `active` | Pinned to a vault and item UUID; readable. | — |
 | `name_changed` | The item or vault was renamed. Still readable under the names it was granted as; `renamed_to` shows the new names. The operator is notified once. | Revoke and grant under the new name if you want the new name to work. |
 | `needs_regrant` | The pinned item is gone: deleted, or replaced by a new item with the same name (new UUID). Reads get `403 re-grant needed`. The grant is never moved to the new item. | Revoke and grant again. |
-| `not_found` | A grant by name that names no item in a served vault. Never readable. | Check the vault and item names, the instance's `vaults`, and that the Connect token covers that vault; revoke and grant again. |
+| `not_found` | A grant by name that names no item in a served vault. Never readable. | Check the vault and item names, `ncl op-gateway vaults` (what the token can read), and that the Connect token covers that vault; revoke and grant again. |
 | `ambiguous` | A grant by name whose title matches more than one item. Never readable. | Grant by item UUID instead, or rename one item. |
 
 `attachment: null` means the group is not attached, so its agent has no shim and no

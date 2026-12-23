@@ -20,10 +20,21 @@ export interface LoadStatus {
   loaded_at: string | null;
 }
 
+export interface ReportedVault {
+  id: string;
+  name: string;
+}
+
 export interface InstanceStatus {
   /** null when op-gateway has not reported a load yet. */
   load: LoadStatus | null;
   grants: Map<string, GrantResolution>;
+  /**
+   * The vaults op-gateway's Connect token can read, as of its last successful
+   * listing. null means it has not reported any, which is not the same as []
+   * (a token that reads nothing).
+   */
+  vaults: ReportedVault[] | null;
 }
 
 /**
@@ -34,18 +45,31 @@ export interface InstanceStatus {
  * instance's status directory.
  */
 export function readStatus(instance: OpGatewayInstance): InstanceStatus {
-  const out: InstanceStatus = { load: null, grants: new Map() };
+  const out: InstanceStatus = { load: null, grants: new Map(), vaults: null };
   let body: unknown;
   try {
     body = JSON.parse(fs.readFileSync(path.join(instance.statusDir, 'status.json'), 'utf8'));
   } catch {
     return out;
   }
-  const b = (body ?? {}) as { instance?: unknown; grants?: unknown; load?: unknown; loaded_at?: unknown };
+  const b = (body ?? {}) as {
+    instance?: unknown;
+    grants?: unknown;
+    load?: unknown;
+    loaded_at?: unknown;
+    vaults?: unknown;
+  };
   const named = b.instance === instance.name;
   const load = (b.load ?? null) as { ok?: unknown; error?: unknown } | null;
   if ((named || b.instance === '') && load && typeof load.ok === 'boolean') {
     out.load = { ok: load.ok, error: str(load.error), loaded_at: str(b.loaded_at) };
+  }
+  if (named && Array.isArray(b.vaults)) {
+    out.vaults = b.vaults.flatMap((raw): ReportedVault[] => {
+      const v = (raw ?? {}) as Record<string, unknown>;
+      const id = str(v.id);
+      return id && UUID_RE.test(id) ? [{ id, name: str(v.name) ?? '' }] : [];
+    });
   }
   if (!named || typeof b.grants !== 'object' || b.grants === null) return out;
   for (const [id, raw] of Object.entries(b.grants as Record<string, unknown>)) {

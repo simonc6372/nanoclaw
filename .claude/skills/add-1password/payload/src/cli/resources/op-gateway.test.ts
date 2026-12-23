@@ -59,6 +59,7 @@ import '../../modules/op-gateway/db/migrations.js'; // the module's tables, regi
 // Side-effect import: core's groups-delete, unchanged; the cascade and ../../modules/op-gateway/released.ts do the rest.
 import './groups.js';
 import { setInstancesPathForTests } from '../../modules/op-gateway/instances.js';
+import { setVaultsRunnerForTests, type SetVaultsRun, type SetVaultsResult } from '../../modules/op-gateway/vaults.js';
 
 setInstancesPathForTests(path.join(TEST_DIR, 'op-gateway-instances.json'));
 
@@ -1105,4 +1106,288 @@ describe('ncl op-gateway record-token', () => {
       expect(approvals.requestApproval).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('the vaults an instance serves: what its token can read', () => {
+  const V1 = VAULT_UUID;
+  const V2 = 'w'.repeat(25) + '2';
+  const V3 = 'x'.repeat(25) + '3';
+  const reported = [
+    { id: V1, name: 'team-vault' },
+    { id: V2, name: 'other-vault' },
+  ];
+  const statusFile = () => path.join(dirs.status, 'status.json');
+  /** What op-gateway writes; `vaults: null` leaves the key out, as a gateway that cannot list them does. */
+  const writeStatus = (vaults: Array<{ id: string; name: string }> | null) =>
+    fs.writeFileSync(
+      statusFile(),
+      JSON.stringify({
+        version: 1,
+        instance: 'main',
+        loaded_at: new Date().toISOString(),
+        load: { ok: true, error: null },
+        grants: {},
+        ...(vaults ? { vaults } : {}),
+      }),
+    );
+
+  let runs: SetVaultsRun[];
+  /** Stands in for set-vaults.sh: records the call, then lets `effect` change what the gateway reports. */
+  const fakeScript = (result: SetVaultsResult, effect?: (r: SetVaultsRun) => void) =>
+    setVaultsRunnerForTests(async (r) => {
+      runs.push(r);
+      if (result.code === 0) effect?.(r);
+      return result;
+    });
+
+  beforeEach(() => {
+    runs = [];
+    process.env.OP_GATEWAY_STATUS_WAIT_MS = '0';
+    process.env.OP_GATEWAY_VAULT_WAIT_MS = '300';
+  });
+  afterEach(() => {
+    setVaultsRunnerForTests(undefined);
+    delete process.env.OP_GATEWAY_STATUS_WAIT_MS;
+    delete process.env.OP_GATEWAY_VAULT_WAIT_MS;
+  });
+
+  describe('grant checks the token, not the registry', () => {
+    beforeEach(async () => {
+      data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+    });
+
+    it('accepts a reported vault by UUID or name', async () => {
+      writeStatus(reported);
+      data(await run('op-gateway-grant', { group: GID, id: `op://${V2}/${ITEM_UUID}` }));
+      data(await run('op-gateway-grant', { group: GID, id: 'op://other-vault/postgres' }));
+    });
+
+    it('refuses a vault the registry lists but the token cannot read, and tells the operator what to run', async () => {
+      writeStatus([{ id: V2, name: 'other-vault' }]); // MAIN's older list still names V1 and team-vault
+      const msg = errorOf(await run('op-gateway-grant', { group: GID, id: `op://${V1}/${ITEM_UUID}` })).message;
+      expect(msg).toMatch(/not served by op-gateway instance main/);
+      expect(msg).toContain('ncl op-gateway add-vault');
+    });
+
+    it("falls back to the registry's older list until the gateway has reported", async () => {
+      writeStatus(null);
+      data(await run('op-gateway-grant', { group: GID, id: `op://${V1}/${ITEM_UUID}` }));
+    });
+
+    it('says so when nothing is known about the instance, rather than calling every vault unserved', async () => {
+      writeInstances([{ ...MAIN, vaults: undefined }]);
+      const msg = errorOf(await run('op-gateway-grant', { group: GID, id: `op://${V1}/${ITEM_UUID}` })).message;
+      expect(msg).toMatch(/has not reported which vaults/);
+    });
+
+    it('treats a reported empty list as a token that reads nothing', async () => {
+      writeStatus([]);
+      expect(errorOf(await run('op-gateway-grant', { group: GID, id: `op://${V1}/${ITEM_UUID}` })).message).toMatch(
+        /not served/,
+      );
+    });
+  });
+
+  describe('ncl op-gateway vaults', () => {
+    it('shows what the token reads, where that came from', async () => {
+      writeStatus(reported);
+      const r = data<{ instances: Array<{ instance: string; source: string; vaults: unknown[] }> }>(
+        await run('op-gateway-vaults', {}),
+      );
+      expect(r.instances).toEqual([{ instance: 'main', source: 'token', vaults: reported }]);
+    });
+
+    it("says the list is the registry's when the gateway has not reported", async () => {
+      const r = data<{ instances: Array<{ source: string; note?: string }> }>(
+        await run('op-gateway-vaults', { instance: 'main' }),
+      );
+      expect(r.instances[0].source).toBe('registry');
+      expect(r.instances[0].note).toMatch(/has not reported/);
+    });
+
+    it('ignores vault entries that are not UUIDs', async () => {
+      fs.writeFileSync(
+        statusFile(),
+        JSON.stringify({
+          instance: 'main',
+          vaults: [
+            { id: 'not-a-uuid', name: 'x' },
+            { id: V1, name: 'team-vault' },
+          ],
+        }),
+      );
+      const r = data<{ instances: Array<{ vaults: unknown[] }> }>(await run('op-gateway-vaults', {}));
+      expect(r.instances[0].vaults).toEqual([{ id: V1, name: 'team-vault' }]);
+    });
+
+    it('does not trust a status file written for another instance', async () => {
+      fs.writeFileSync(statusFile(), JSON.stringify({ instance: 'other', vaults: reported }));
+      const r = data<{ instances: Array<{ source: string }> }>(await run('op-gateway-vaults', {}));
+      expect(r.instances[0].source).toBe('registry');
+    });
+  });
+
+  describe('ncl op-gateway add-vault', () => {
+    it('runs set-vaults.sh, waits for the gateway to report the vault, and returns the new list', async () => {
+      writeStatus(reported);
+      fakeScript({ code: 0, output: 'minting a token\ndone' }, () =>
+        writeStatus([...reported, { id: V3, name: 'new-vault' }]),
+      );
+      const r = data<{ changed: boolean; vaults: Array<{ id: string }>; log: string[] }>(
+        await run('op-gateway-add-vault', { instance: 'main', vault: 'new-vault', server: 'my-connect' }),
+      );
+      expect(runs).toEqual([{ instance: 'main', action: 'add', vault: 'new-vault', server: 'my-connect' }]);
+      expect(r.changed).toBe(true);
+      expect(r.vaults.map((v) => v.id)).toEqual([V1, V2, V3]);
+      expect(r.log).toContain('done');
+    });
+
+    it('takes the vault as the positional argument too', async () => {
+      writeStatus(reported);
+      fakeScript({ code: 0, output: '' }, () => writeStatus([...reported, { id: V3, name: 'new-vault' }]));
+      data(await run('op-gateway-add-vault', { instance: 'main', id: V3 }));
+      expect(runs[0]).toMatchObject({ vault: V3 });
+    });
+
+    it('does nothing for a vault the token already reads, by name or UUID', async () => {
+      writeStatus(reported);
+      fakeScript({ code: 0, output: '' });
+      for (const v of ['team-vault', V2]) {
+        expect(data(await run('op-gateway-add-vault', { instance: 'main', vault: v }))).toMatchObject({
+          changed: false,
+        });
+      }
+      expect(runs).toEqual([]);
+    });
+
+    it('stops with the command to run from a signed-in shell when op has no session', async () => {
+      writeStatus(reported);
+      fakeScript({ code: 78, output: 'op is not signed in' });
+      const msg = errorOf(
+        await run('op-gateway-add-vault', { instance: 'main', vault: "O'Neil vault", server: 'srv' }),
+      ).message;
+      expect(msg).toMatch(/nothing was changed/);
+      expect(msg).toContain(`op-gateway/scripts/set-vaults.sh main add 'O'\\''Neil vault' --server 'srv'`);
+    });
+
+    it("reports the script's own error and changes no state", async () => {
+      writeStatus(reported);
+      fakeScript({ code: 1, output: "error: no vault 'nope' in example.1password.com" });
+      const msg = errorOf(await run('op-gateway-add-vault', { instance: 'main', vault: 'nope' })).message;
+      expect(msg).toMatch(/failed \(exit 1\)/);
+      expect(msg).toContain("no vault 'nope'");
+      expect(JSON.parse(fs.readFileSync(statusFile(), 'utf8')).vaults).toEqual(reported);
+    });
+
+    it('notes that the gateway has not reported yet when the token was replaced but the list did not change in time', async () => {
+      writeStatus(reported);
+      fakeScript({ code: 0, output: 'done' });
+      const r = data<{ changed: boolean; note?: string }>(
+        await run('op-gateway-add-vault', { instance: 'main', vault: V3 }),
+      );
+      expect(r.changed).toBe(true);
+      expect(r.note).toMatch(/has not reported the new vault list/);
+    });
+
+    it('still runs when the gateway has never reported (a first add on an older install)', async () => {
+      fakeScript({ code: 0, output: '' }, () => writeStatus([{ id: V3, name: 'new-vault' }]));
+      data(await run('op-gateway-add-vault', { instance: 'main', vault: V3, server: 'srv' }));
+      expect(runs).toHaveLength(1);
+    });
+
+    it('refuses an unknown instance, a missing vault and option-looking vaults without running anything', async () => {
+      fakeScript({ code: 0, output: '' });
+      expect(errorOf(await run('op-gateway-add-vault', { instance: 'nope', vault: V3 })).message).toMatch(
+        /unknown op-gateway instance/,
+      );
+      expect(errorOf(await run('op-gateway-add-vault', { vault: V3 })).message).toMatch(/--instance is required/);
+      expect(errorOf(await run('op-gateway-add-vault', { instance: 'main' })).message).toMatch(
+        /vault name or UUID is required/,
+      );
+      expect(errorOf(await run('op-gateway-add-vault', { instance: 'main', vault: '--server=x' })).message).toMatch(
+        /invalid vault/,
+      );
+      expect(runs).toEqual([]);
+    });
+  });
+
+  describe('ncl op-gateway remove-vault', () => {
+    it('runs set-vaults.sh and waits until the gateway stops reporting the vault', async () => {
+      writeStatus(reported);
+      fakeScript({ code: 0, output: 'done' }, () => writeStatus([reported[0]]));
+      const r = data<{ changed: boolean; vaults: Array<{ id: string }> }>(
+        await run('op-gateway-remove-vault', { instance: 'main', vault: 'other-vault' }),
+      );
+      expect(runs).toEqual([{ instance: 'main', action: 'remove', vault: 'other-vault' }]);
+      expect(r.vaults.map((v) => v.id)).toEqual([V1]);
+    });
+
+    it('refuses a vault the token does not read', async () => {
+      writeStatus(reported);
+      fakeScript({ code: 0, output: '' });
+      expect(errorOf(await run('op-gateway-remove-vault', { instance: 'main', vault: V3 })).message).toMatch(
+        /does not serve/,
+      );
+      expect(runs).toEqual([]);
+    });
+
+    it("refuses to remove the instance's only vault", async () => {
+      writeStatus([reported[0]]);
+      fakeScript({ code: 0, output: '' });
+      expect(errorOf(await run('op-gateway-remove-vault', { instance: 'main', vault: V1 })).message).toMatch(
+        /only vault/,
+      );
+      expect(runs).toEqual([]);
+    });
+
+    it('refuses while a group holds a grant on the vault, named by UUID or by name, until it is revoked', async () => {
+      writeStatus(reported);
+      fakeScript({ code: 0, output: 'done' }, () => writeStatus([reported[1]]));
+      data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+      const g = data<{ grant: { id: string } }>(
+        await run('op-gateway-grant', { group: GID, id: `op://${V1}/${ITEM_UUID}` }),
+      );
+      for (const v of [V1, 'team-vault']) {
+        const msg = errorOf(await run('op-gateway-remove-vault', { instance: 'main', vault: v })).message;
+        expect(msg).toContain(g.grant.id);
+        expect(msg).toMatch(/revoke them first/);
+      }
+      expect(runs).toEqual([]);
+
+      data(await run('op-gateway-revoke', { group: GID, id: g.grant.id }));
+      data(await run('op-gateway-remove-vault', { instance: 'main', vault: 'team-vault' }));
+      expect(runs).toHaveLength(1);
+    });
+
+    it('lets a grant on another vault, or on another instance, stand', async () => {
+      writeStatus(reported);
+      fakeScript({ code: 0, output: '' }, () => writeStatus([reported[0]]));
+      data(await run('op-gateway-attach', { group: GID, instance: 'main' }));
+      data(await run('op-gateway-grant', { group: GID, id: `op://${V1}/${ITEM_UUID}` }));
+      data(await run('op-gateway-remove-vault', { instance: 'main', vault: V2 }));
+    });
+
+    it('stops with the shell command when op has no session', async () => {
+      writeStatus(reported);
+      fakeScript({ code: 78, output: '' });
+      expect(errorOf(await run('op-gateway-remove-vault', { instance: 'main', vault: V2 })).message).toContain(
+        `op-gateway/scripts/set-vaults.sh main remove '${V2}'`,
+      );
+    });
+  });
+
+  describe('operator only', () => {
+    it.each(['add-vault', 'remove-vault', 'vaults'])(
+      '%s is refused for an agent at every scope, and never queued',
+      async (verb) => {
+        for (const scope of ['group', 'global']) {
+          await getDb().run('UPDATE container_configs SET cli_scope = ? WHERE agent_group_id = ?', scope, GID);
+          const err = errorOf(await run(`op-gateway-${verb}`, { instance: 'main', vault: V3 }, agent));
+          expect(err.code).toBe('forbidden');
+          expect(err.message).toContain('operator-only');
+        }
+        expect(approvals.requestApproval).not.toHaveBeenCalled();
+      },
+    );
+  });
 });

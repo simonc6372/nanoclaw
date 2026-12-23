@@ -17,6 +17,7 @@
 //	OP_GATEWAY_POLL_INTERVAL   how often the policy file is checked for changes (default 1s)
 //	OP_GATEWAY_RETRY_INTERVAL  how long a grant whose lookup failed waits before a retry (default 30s)
 //	OP_GATEWAY_RECHECK_INTERVAL how often a resolved grant's item is looked up again for drift (default 30s)
+//	OP_GATEWAY_VAULT_INTERVAL   how often `op vault list` refreshes the vaults reported in the status file (default 10s)
 //	OP_GATEWAY_RATE_LIMIT  authenticated requests per group per minute (default 60)
 //	OP_GATEWAY_READ_TIMEOUT time allowed to read a request's headers (default 5s)
 //
@@ -62,6 +63,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -106,6 +108,14 @@ type GrantStatus struct {
 	ItemTitle string `json:"item_title,omitempty"`
 }
 
+// VaultStatus is one vault the instance's Connect token can read. It is how
+// NanoClaw learns which vaults the token covers: the token is the source of
+// truth, so the host asks rather than keeping a copy that can drift.
+type VaultStatus struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type Status struct {
 	Version  int    `json:"version"`
 	Instance string `json:"instance"`
@@ -115,6 +125,10 @@ type Status struct {
 		Error *string `json:"error"`
 	} `json:"load"`
 	Grants map[string]GrantStatus `json:"grants"`
+	// Vaults is what `op vault list` last returned, sorted by id. nil (the key
+	// absent) means no listing has succeeded yet, which is not the same as a
+	// token that reads no vault: an empty list is reported as [].
+	Vaults *[]VaultStatus `json:"vaults,omitempty"`
 }
 
 func parsePolicy(raw []byte) (*Policy, error) {
@@ -237,6 +251,8 @@ type server struct {
 	policyPath, statusPath string
 	retryInterval          time.Duration
 	recheckInterval        time.Duration
+	vaultInterval          time.Duration
+	nextVaults             time.Time
 	raw                    []byte
 	loadErr                error
 	readErr                string
@@ -391,6 +407,38 @@ func (s *server) lookup(ctx context.Context, gid string, gr Grant, r *resolution
 	}
 }
 
+// refreshVaults asks 1Password which vaults the Connect token can read and
+// keeps the answer for the status file. It runs at most every vaultInterval; a
+// failed listing keeps the previous answer, so a Connect blip does not make the
+// host think the token lost its vaults.
+func (s *server) refreshVaults(ctx context.Context) {
+	if s.vaultInterval <= 0 || time.Now().Before(s.nextVaults) {
+		return
+	}
+	s.nextVaults = time.Now().Add(s.vaultInterval)
+	out, err := s.runOp(ctx, "vault", "list", "--format", "json")
+	if err != nil {
+		s.logger.Printf("vault list failed: %v", err)
+		return
+	}
+	var listed []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(out, &listed); err != nil {
+		s.logger.Printf("vault list: unreadable output")
+		return
+	}
+	vaults := make([]VaultStatus, 0, len(listed))
+	for _, v := range listed {
+		if v.ID != "" {
+			vaults = append(vaults, VaultStatus{ID: v.ID, Name: v.Name})
+		}
+	}
+	sort.Slice(vaults, func(i, j int) bool { return vaults[i].ID < vaults[j].ID })
+	s.status.Vaults = &vaults
+}
+
 // publish installs the effective policy and writes the status file if it changed.
 func (s *server) publish() {
 	states := map[string]string{}
@@ -434,6 +482,7 @@ func (s *server) watch(ctx context.Context, every time.Duration) {
 	for {
 		s.checkPolicy()
 		s.resolveGrants(ctx, true)
+		s.refreshVaults(ctx)
 		s.publish()
 		select {
 		case <-ctx.Done():
@@ -798,6 +847,10 @@ func main() {
 	if err != nil || readTimeout <= 0 {
 		logger.Fatalf("OP_GATEWAY_READ_TIMEOUT: invalid duration")
 	}
+	vaultEvery, err := time.ParseDuration(env("OP_GATEWAY_VAULT_INTERVAL", "10s"))
+	if err != nil || vaultEvery <= 0 {
+		logger.Fatalf("OP_GATEWAY_VAULT_INTERVAL: invalid duration")
+	}
 	rate, err := strconv.Atoi(env("OP_GATEWAY_RATE_LIMIT", "60"))
 	if err != nil || rate <= 0 {
 		logger.Fatalf("OP_GATEWAY_RATE_LIMIT: must be a positive number of requests per minute")
@@ -811,6 +864,7 @@ func main() {
 		statusPath:      env("OP_GATEWAY_STATUS", "/state/status.json"),
 		retryInterval:   retry,
 		recheckInterval: recheck,
+		vaultInterval:   vaultEvery,
 		resolved:        map[string]*resolution{},
 		rateLimit:       float64(rate),
 		buckets:         map[string]*bucket{},

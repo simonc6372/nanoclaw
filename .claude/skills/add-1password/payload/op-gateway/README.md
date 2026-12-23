@@ -91,7 +91,8 @@ a credential, and one instance with several groups where per-item grants are eno
 
 Vaults are reachable only if the account's Connect server was granted them, so adding a
 vault to any instance can mean granting it to that server first
-(`op connect vault grant`) and re-minting the instance's token.
+(`op connect vault grant`) and re-minting the instance's token. `ncl op-gateway add-vault`
+and `remove-vault` do all of it (see "Changing an instance's vaults").
 
 ## Running
 
@@ -133,13 +134,14 @@ NanoClaw reads its op-gateway instances from `~/.config/nanoclaw/op-gateway-inst
 
 ```json
 { "instances": [ { "name": "1", "hostname": "op-gateway-1",
-    "vaults": ["<vault UUID or name>"],
     "policyDir": "/abs/path/data/op-gateway-1/policy", "statusDir": "/abs/path/data/op-gateway-1/state",
     "shimDir": "/abs/path/mounts/op-gateway-1" } ] }
 ```
 
-`statusDir` defaults to `policyDir`. `vaults` lists what the Connect token can read,
-by UUID, name or both; a grant naming any other vault is refused.
+`statusDir` defaults to `policyDir`. The registry does not list vaults: an instance serves
+the vaults its Connect token can read, which op-gateway reports in its status file, and a
+grant naming any other vault is refused. (An older registry may still carry a `vaults` list;
+it is used only until op-gateway has reported.) See "Changing an instance's vaults" below.
 
 ```
 ncl op-gateway attach --group <id> --instance <n>   # bearer in OneCLI, shim mount, policy
@@ -153,6 +155,9 @@ ncl op-gateway detach --group <id>                    # also removes all its gra
 ncl op-gateway rotate-bearer --group <id>             # new bearer; old one dead at once, no restart
 ncl op-gateway record-token --instance <n> [--expires <date>] # Connect token expiry (default 90 days)
 ncl op-gateway remove-instance --instance <n>        # unregister; refused while groups are attached
+ncl op-gateway vaults [--instance <n>]                # operator only: the vaults an instance serves
+ncl op-gateway add-vault <vault> --instance <n> [--server <connect server>]   # operator only
+ncl op-gateway remove-vault <vault> --instance <n>    # operator only
 ```
 
 `grant` returns the state op-gateway reported, or `pending` if it has not answered
@@ -183,6 +188,42 @@ sweep sends the operator one reminder from 10 days before it expires (or once it
 has expired); recording again re-arms it.
 
 `op-gateway/scripts/connect-token.sh <n>` mints the Connect token and stores it in OneCLI; the table below is what it does, for wiring by hand.
+
+### Changing an instance's vaults
+
+An instance serves exactly the vaults its Connect token can read, and a token's vaults are
+fixed when it is minted. op-gateway runs `op vault list` every `OP_GATEWAY_VAULT_INTERVAL`
+(10 s) and writes the result to `status.json` (`vaults`: id and name, sorted by id; the key is
+absent until a listing has succeeded). `grant` checks against that report, so there is no
+second list to keep in step with the token. `ncl op-gateway vaults` shows it.
+
+`add-vault` and `remove-vault` change the set by running `scripts/set-vaults.sh`, which:
+
+1. resolves the vault in the account (an unknown vault stops here);
+2. for `add`, lets the Connect server read the vault (`op connect vault grant`; a refusal for
+   a vault it already has is ignored, and the mint says if the server really cannot see it);
+   for `remove`, refuses while any group holds a grant on the vault or if it is the only vault;
+3. mints a new token for the new list (`connect-token.sh --vaults … --revoke-old`), stores it as
+   the OneCLI secret `op-connect-token-<n>`, attaches it, and drops the old secret;
+4. deletes the instance's earlier Connect tokens in 1Password, so a vault removed from the
+   list is really out of reach and not merely unused;
+5. records the new list (by UUID) and the server's name in `instance.env`, which is what a later
+   plain rotation of the token mints from.
+
+No restart: OneCLI injects the new token on the next request. `ncl` waits (up to
+`OP_GATEWAY_VAULT_WAIT_MS`, 30 s) for the gateway to report the new list.
+
+Minting needs a signed-in `op`, and a session belongs to the shell that created it, so the
+NanoClaw host service cannot do it. Run from the host, `add-vault` and `remove-vault` stop
+before changing anything (exit 78) and print the exact command to run from your own shell:
+
+```
+eval $(op signin --account <account>)
+op-gateway/scripts/set-vaults.sh <n> add|remove <vault> [--server <connect server>]
+```
+
+The server name is needed the first time; it is remembered in `instance.env`. Both commands
+are operator-only: an agent cannot run them at any `cli_scope`.
 
 ## Wiring a group by hand
 

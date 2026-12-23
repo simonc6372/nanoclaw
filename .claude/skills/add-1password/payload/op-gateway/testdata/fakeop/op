@@ -3,6 +3,7 @@
 #   read/<vault>/<item>/<field...>  value printed by `op read --no-newline op://<vault>/<item>/<field...>`
 #                                   (a missing field of an existing item dir is "isn't a field")
 #   item/<vault>/<item>.json        JSON printed by `op item get <item> --vault <vault> --format json`
+#   vaults.json                     JSON printed by `op vault list --format json` (absent: the call fails)
 # Every invocation is appended to $FAKE_OP_DIR/calls.log, one argv per line.
 set -u
 printf '%s\n' "$*" >> "$FAKE_OP_DIR/calls.log"
@@ -21,6 +22,11 @@ case "${1:-}" in
     f="$FAKE_OP_DIR/item/$5/$3.json"
     [ -f "$f" ] || { echo "[ERROR] \"$3\" isn't an item in the \"$5\" vault" >&2; exit 1; }
     cat "$f"
+    ;;
+  vault)
+    [ "${2:-}" = "list" ] && [ "${3:-}" = "--format" ] && [ "${4:-}" = "json" ] || { echo "fake op: bad vault argv" >&2; exit 2; }
+    [ -f "$FAKE_OP_DIR/vaults.json" ] || { echo "[ERROR] could not list vaults" >&2; exit 1; }
+    cat "$FAKE_OP_DIR/vaults.json"
     ;;
   *) echo "fake op: unsupported $*" >&2; exit 2 ;;
 esac

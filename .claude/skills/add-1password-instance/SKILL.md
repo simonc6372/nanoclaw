@@ -40,7 +40,10 @@ docker ps --format '{{.Names}}' | grep -E '^op-(gateway|connect)'
 
 ## Vaults
 
-The instance's vaults must be ones the account's Connect server was granted. If a vault is
+The vaults you give here are the ones the instance's Connect token is minted for, and that
+is what the instance serves; the registry does not list them. To change them later use
+`ncl op-gateway add-vault|remove-vault` (or `op-gateway/scripts/set-vaults.sh`), which
+replaces the token. The instance's vaults must be ones the account's Connect server was granted. If a vault is
 new to the install, grant it to that server first, then come back:
 
 ```bash

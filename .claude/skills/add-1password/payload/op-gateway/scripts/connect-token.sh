@@ -12,19 +12,30 @@
 #   scripts/connect-token.sh <instance> --server <connect server name or id> [--expires-in 90d]
 #
 # Re-running mints a new token and swaps the stored secret for it (rotation).
+#
+#   --vaults a,b,c   mint for these vaults instead of the instance.env list, and on
+#                    success make that list the instance's (set-vaults.sh does this)
+#   --revoke-old     afterwards delete this instance's earlier Connect tokens in
+#                    1Password, so a vault dropped from the list is really out of reach
+#
+# The server name is remembered in instance.env (OP_CONNECT_SERVER), so later
+# rotations need no --server.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 load_instance "${1:-}"; shift
 load_connect
-server=""; ttl=90d
+server=${OP_CONNECT_SERVER:-}; ttl=90d; new_vaults=""; revoke_old=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --server) server=${2:?}; shift 2 ;;
     --expires-in) ttl=${2:?}; shift 2 ;;
+    --vaults) new_vaults=${2:?}; shift 2 ;;
+    --revoke-old) revoke_old=1; shift ;;
     *) die "unknown argument: $1" ;;
   esac
 done
-[ -n "$server" ] || die "--server is required"
+[ -n "$server" ] || die "--server is required (the Connect server's name; it is remembered after the first run)"
+[ -z "$new_vaults" ] || OP_GATEWAY_VAULTS=$new_vaults
 [[ $ttl =~ ^[0-9]+d$ ]] || die "--expires-in must look like 90d"
 command -v onecli >/dev/null && command -v op >/dev/null && command -v jq >/dev/null ||
   die "onecli, op and jq are required"
@@ -53,6 +64,14 @@ export OP_ACCOUNT
 require_op_session
 vflags=(); IFS=, read -ra vs <<<"$OP_GATEWAY_VAULTS"
 for v in "${vs[@]}"; do vflags+=(--vault "$v,r"); done
+# Earlier tokens of this instance, noted before the new one exists so --revoke-old
+# can never delete it.
+old_tokens=""
+if [ "$revoke_old" = 1 ]; then
+  old_tokens=$(op connect token list --server "$server" --format json 2>/dev/null |
+    jq -r --arg p "$agent-" '(if type=="array" then . else [] end)[] |
+      select((.name // .Name // "") | startswith($p)) | (.id // .ID)' || true)
+fi
 tokfile=$(mktemp); trap 'shred -u "$tokfile" 2>/dev/null || rm -f "$tokfile"' EXIT
 if ! op connect token create "$agent-$(date +%Y%m%d)" --server "$server" "${vflags[@]}" \
      --expires-in "$ttl" > "$tokfile"; then
@@ -77,6 +96,16 @@ onecli agents grants attach-secret --id "$agent_id" --secret-id "$secret_id" >/d
 for id in $old_ids; do
   onecli agents grants detach-secret --id "$agent_id" --secret-id "$id" >/dev/null || true
   onecli secrets delete --id "$id" >/dev/null || echo "warning: old secret $id was not deleted"
+done
+
+# Remember what this token was minted for. Written only now, after the swap, so a
+# failed mint leaves instance.env as it was.
+set_instance_env OP_CONNECT_SERVER "$server"
+[ -z "$new_vaults" ] || set_instance_env OP_GATEWAY_VAULTS "$new_vaults"
+
+for id in $old_tokens; do
+  op connect token delete "$id" --server "$server" >/dev/null 2>&1 ||
+    echo "warning: could not delete the earlier Connect token $id; delete it by hand: op connect token delete $id --server $server"
 done
 
 days=${ttl%d}
