@@ -8,7 +8,10 @@
 # vaults are fixed when it is minted. So this mints a replacement token for the new
 # list and swaps it in (connect-token.sh does the minting and the OneCLI swap), then
 # deletes the instance's earlier tokens in 1Password. The gateway reports the new
-# list in its status file within seconds; NanoClaw reads it from there. No restart.
+# list in its status file within seconds; NanoClaw reads it from there. No restart,
+# unless the swap had to write a new proxy.env (the gateway runs as a OneCLI agent
+# with another name, as on installs from before op-gateway-<n>): then the running
+# gateway still uses its old agent, and this exits 75 to say gateway-up.sh is needed.
 #
 # `ncl op-gateway add-vault|remove-vault` run this script. It needs a signed-in `op`
 # session, which lives in the shell that created it: when there is none it changes
@@ -22,6 +25,7 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 NO_SESSION=78
+RESTART_NEEDED=75
 usage() { die "usage: $0 <instance> add|remove <vault> [--server <name>] [--expires-in 90d]"; }
 [ $# -ge 3 ] || usage
 load_instance "$1"; action=$2; vault=$3; shift 3
@@ -109,9 +113,32 @@ if [ "$action" = add ]; then
   op connect vault grant --server "$server" --vault "$vid" >/dev/null 2>&1 || true
 fi
 
+# A fingerprint of proxy.env, to tell afterwards whether the gateway's agent changed.
+# Kept in memory only; the file holds a credential.
+proxy_sum() { sha256sum "$DATA/proxy.env" 2>/dev/null | cut -d' ' -f1 || true; }
+sum_before=$(proxy_sum)
+
 csv=$(IFS=,; echo "${next[*]}")
 echo "minting a token for instance $INSTANCE covering ${#next[@]} vault(s), $action $vname"
 "$GW/scripts/connect-token.sh" "$INSTANCE" --server "$server" --expires-in "$ttl" \
   --vaults "$csv" --revoke-old
 
+if [ "$(proxy_sum)" != "$sum_before" ]; then
+  if [ "$action" = remove ]; then
+    until_then="it still reads $vname through the old agent's token"
+  else
+    until_then="it does not serve $vname"
+  fi
+  if [ -z "$sum_before" ]; then
+    why="no gateway has been started for it yet (there was no proxy.env)"
+  else
+    why="the running gateway still uses its earlier OneCLI agent (see the NOTICE above)"
+  fi
+  echo "
+not done yet: the token for instance $INSTANCE now covers ${#next[@]} vault(s), but $why.
+Until the gateway is (re)created $until_then. Run:
+
+    op-gateway/scripts/gateway-up.sh $INSTANCE" >&2
+  exit "$RESTART_NEEDED"
+fi
 echo "done: instance $INSTANCE now serves ${#next[@]} vault(s). The gateway reports the new list within OP_GATEWAY_VAULT_INTERVAL (10s)."

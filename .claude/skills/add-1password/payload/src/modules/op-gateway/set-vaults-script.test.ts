@@ -35,8 +35,9 @@ esac
 const FAKE_ONECLI = `#!/usr/bin/env bash
 echo "onecli $*" >> "$FAKE/calls.log"
 case "$1 $2" in
-  "agents list") echo '[{"id":"agent-1","identifier":"op-gateway-main","accessToken":"agent-access"}]' ;;
-  "agents create"|"agents grants") ;;
+  "agents list") cat "$FAKE/agents.json" ;;
+  "agents create") jq --arg i "$6" '. + [{"id":"agent-new","identifier":$i,"accessToken":"new-access"}]' "$FAKE/agents.json" > "$FAKE/agents.tmp" && mv "$FAKE/agents.tmp" "$FAKE/agents.json" ;;
+  "agents grants") ;;
   "secrets list") cat "$FAKE/secrets.json" ;;
   "secrets create") id="new-secret-$RANDOM$RANDOM"; echo "$id" > "$FAKE/last-secret"; jq --arg id "$id" '. + [{"id":$id,"name":"op-connect-token-main"}]' "$FAKE/secrets.json" > "$FAKE/secrets.tmp" && mv "$FAKE/secrets.tmp" "$FAKE/secrets.json" ;;
   "secrets delete") shift 2; id=$2; jq --arg id "$id" 'map(select(.id!=$id))' "$FAKE/secrets.json" > "$FAKE/secrets.tmp" && mv "$FAKE/secrets.tmp" "$FAKE/secrets.json" ;;
@@ -78,6 +79,10 @@ beforeEach(() => {
   );
   fs.writeFileSync(path.join(data, 'instance.env'), `INSTANCE='main'\nOP_GATEWAY_VAULTS='${V1},${V2}'\n`);
   writeStatus([V1, V2]);
+  // A running gateway, started with op-gateway-main's proxy URL.
+  fs.writeFileSync(path.join(data, 'proxy.env'), "OP_GATEWAY_PROXY_URL='http://x:agent-access@onecli:10255'\n", {
+    mode: 0o600,
+  });
 
   for (const [name, id] of Object.entries(VAULTS)) {
     for (const key of [name, id])
@@ -92,7 +97,15 @@ beforeEach(() => {
     JSON.stringify([
       { id: 'tok-old', name: 'op-gateway-main-20261001' },
       { id: 'tok-other', name: 'op-gateway-other-20261001' },
+      // Another instance whose name starts with this one's: main-2 is not main.
+      { id: 'tok-main-2', name: 'op-gateway-main-2-20261001' },
+      // A second token minted the same day, renamed by hand with a suffix.
+      { id: 'tok-old-same-day', name: 'op-gateway-main-20261001-2' },
     ]),
+  );
+  fs.writeFileSync(
+    path.join(fake, 'agents.json'),
+    JSON.stringify([{ id: 'agent-1', identifier: 'op-gateway-main', accessToken: 'agent-access' }]),
   );
   for (const [name, body] of [
     ['op', FAKE_OP],
@@ -134,7 +147,9 @@ describe('set-vaults.sh add', () => {
     expect(log).toMatch(/onecli agents grants attach-secret --id agent-1 --secret-id new-secret-\d+/);
     // The earlier token of this instance goes; another instance's stays.
     expect(log).toContain('op connect token delete tok-old --server my-connect');
+    expect(log).toContain('op connect token delete tok-old-same-day --server my-connect');
     expect(log).not.toContain('tok-other');
+    expect(log).not.toContain('tok-main-2');
     // What the token was minted for is recorded, by UUID, along with the server.
     expect(instanceEnv()).toContain(`OP_GATEWAY_VAULTS='${V1},${V2},${V3}'`);
     expect(instanceEnv()).toContain("OP_CONNECT_SERVER='my-connect'");
@@ -253,7 +268,72 @@ describe('set-vaults.sh remove', () => {
   });
 });
 
+const proxyEnv = () => path.join(data, 'proxy.env');
+const writeProxyEnv = (token: string) =>
+  fs.writeFileSync(proxyEnv(), `OP_GATEWAY_PROXY_URL='http://x:${token}@onecli:10255'\n`, { mode: 0o600 });
+
+describe('set-vaults.sh when the running gateway uses another OneCLI agent', () => {
+  beforeEach(() => {
+    // An install from before the agent was named op-gateway-<n>: the gateway runs as `op-gate`.
+    fs.writeFileSync(
+      path.join(fake, 'agents.json'),
+      JSON.stringify([{ id: 'agent-legacy', identifier: 'op-gate', accessToken: 'legacy-access' }]),
+    );
+    writeProxyEnv('legacy-access');
+  });
+
+  it('exits 75 and says gateway-up.sh is needed, naming the agent the gateway still uses, without printing a token', () => {
+    const r = setVaults(['add', 'vault-three', '--server', 's']);
+    expect(r.code, r.out).toBe(75);
+    expect(r.out).toContain('op-gateway/scripts/gateway-up.sh main');
+    expect(r.out).toContain('op-gate');
+    expect(r.out).not.toMatch(/within OP_GATEWAY_VAULT_INTERVAL/);
+    expect(r.out).not.toMatch(/legacy-access|new-access|agent-access/);
+    expect(fs.readFileSync(proxyEnv(), 'utf8')).toContain('new-access');
+  });
+
+  it('also exits 75 when no gateway was ever started for the instance', () => {
+    fs.rmSync(proxyEnv());
+    const r = setVaults(['add', 'vault-three', '--server', 's']);
+    expect(r.code, r.out).toBe(75);
+    expect(r.out).toContain('no gateway has been started');
+    expect(r.out).toContain('op-gateway/scripts/gateway-up.sh main');
+  });
+
+  it('warns on remove that the vault stays readable until the gateway is recreated', () => {
+    const r = setVaults(['remove', 'vault-two', '--server', 's'], { NANOCLAW_GRANTS_CHECKED: '1' });
+    expect(r.code, r.out).toBe(75);
+    expect(r.out).toMatch(/still read/i);
+  });
+
+  it('says nothing extra and exits 0 when the gateway already uses op-gateway-<n>', () => {
+    fs.writeFileSync(
+      path.join(fake, 'agents.json'),
+      JSON.stringify([{ id: 'agent-1', identifier: 'op-gateway-main', accessToken: 'agent-access' }]),
+    );
+    writeProxyEnv('agent-access');
+    const r = setVaults(['add', 'vault-three', '--server', 's']);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).not.toContain('gateway-up.sh');
+  });
+});
+
 describe('connect-token.sh', () => {
+  it('tells the operator to run gateway-up.sh when the proxy URL changed under a running gateway', () => {
+    fs.writeFileSync(
+      path.join(fake, 'agents.json'),
+      JSON.stringify([{ id: 'agent-legacy', identifier: 'op-gate', accessToken: 'legacy-access' }]),
+    );
+    writeProxyEnv('legacy-access');
+    const env = { PATH: `${path.join(fake, 'bin')}:${process.env.PATH}`, HOME: tmp, FAKE: fake };
+    const out = execFileSync(path.join(tmp, 'op-gateway', 'scripts', 'connect-token.sh'), ['main', '--server', 'srv'], {
+      env,
+      encoding: 'utf8',
+    });
+    expect(out).toMatch(/still uses the OneCLI agent op-gate/);
+    expect(out).not.toMatch(/legacy-access|new-access/);
+  });
+
   it('still mints from instance.env with no new options, keeps earlier tokens, and does not rewrite instance.env', () => {
     const env = { PATH: `${path.join(fake, 'bin')}:${process.env.PATH}`, HOME: tmp, FAKE: fake };
     const before = instanceEnv();

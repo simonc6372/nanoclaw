@@ -185,7 +185,14 @@ and, when the host has no `op` session, prints the line above instead of changin
 `add` also grants the Connect server read access to the vault. `remove` is refused while a
 group holds a grant on the vault (`ncl op-gateway list --vault <vault>`; revoke them first)
 and for an instance's last vault. Both delete the instance's earlier Connect tokens in
-1Password. Check with `ncl op-gateway vaults --instance <n>` (the gateway reports within 10 s).
+1Password (only names it mints: `op-gateway-<n>-YYYYMMDD[-N]`). Check with
+`ncl op-gateway vaults --instance <n>` (the gateway reports within 10 s).
+
+Exit 75 (`restart_needed: true` from `ncl`) means the token was swapped in but the running
+gateway still uses an earlier OneCLI agent, or none was started: run
+`op-gateway/scripts/gateway-up.sh <n>` now. Until then a removed vault is still readable.
+Then delete the old agent the NOTICE names, any `op-connect` secret attached to it alone, and
+its Connect token.
 
 If a run fails after the token was minted, re-run it: the script starts from what the gateway
 reports, so it does not double-add or double-remove.

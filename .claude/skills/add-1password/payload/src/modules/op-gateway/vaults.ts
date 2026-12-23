@@ -16,6 +16,11 @@ import { readStatus, type InstanceStatus, type ReportedVault } from './status.js
 
 /** set-vaults.sh exits with this when `op` has no session, having changed nothing. */
 export const EXIT_NO_OP_SESSION = 78;
+/**
+ * set-vaults.sh swapped the token in, but had to write a new proxy.env: the running
+ * gateway still uses its earlier OneCLI agent until gateway-up.sh recreates it.
+ */
+export const EXIT_RESTART_NEEDED = 75;
 
 export interface ServedVaults {
   /**

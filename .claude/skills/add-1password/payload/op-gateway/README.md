@@ -206,12 +206,22 @@ second list to keep in step with the token. `ncl op-gateway vaults` shows it.
 3. mints a new token for the new list (`connect-token.sh --vaults … --revoke-old`), stores it as
    the OneCLI secret `op-connect-token-<n>`, attaches it, and drops the old secret;
 4. deletes the instance's earlier Connect tokens in 1Password, so a vault removed from the
-   list is really out of reach and not merely unused;
+   list is really out of reach and not merely unused. Only names it mints count
+   (`op-gateway-<n>-YYYYMMDD`, optionally `-N`), so changing `main` leaves `main-2`'s alone;
 5. records the new list (by UUID) and the server's name in `instance.env`, which is what a later
    plain rotation of the token mints from.
 
 No restart: OneCLI injects the new token on the next request. `ncl` waits (up to
 `OP_GATEWAY_VAULT_WAIT_MS`, 30 s) for the gateway to report the new list.
+
+The exception is a gateway that runs as a OneCLI agent with a name other than
+`op-gateway-<n>` (installs from before that name), or that was never started. The swap then
+creates or uses `op-gateway-<n>` and writes a new `proxy.env`, which a running gateway only
+reads when it is created. The script prints a NOTICE naming the agent the gateway still
+uses, exits 75, and `ncl` returns `restart_needed: true` without waiting. Until
+`op-gateway/scripts/gateway-up.sh <n>` recreates the gateway, an added vault is not served and
+a removed one is still readable. Afterwards delete the old agent, any `op-connect` secret
+attached to it alone, and the Connect token it used: the script does not touch those.
 
 Minting needs a signed-in `op`, and a session belongs to the shell that created it, so the
 NanoClaw host service cannot do it. Run from the host, `add-vault` and `remove-vault` stop

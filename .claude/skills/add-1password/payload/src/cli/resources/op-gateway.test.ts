@@ -1289,6 +1289,19 @@ describe('the vaults an instance serves: what its token can read', () => {
       expect(r.note).toMatch(/has not reported the new vault list/);
     });
 
+    it('does not wait for the gateway, and says to run gateway-up.sh, when the script reports exit 75', async () => {
+      writeStatus(reported);
+      fakeScript({ code: 75, output: 'the running gateway still uses the OneCLI agent op-gate' });
+      const started = Date.now();
+      const r = data<{ changed: boolean; restart_needed?: boolean; note?: string; log: string[] }>(
+        await run('op-gateway-add-vault', { instance: 'main', vault: V3 }),
+      );
+      expect(Date.now() - started).toBeLessThan(250);
+      expect(r).toMatchObject({ changed: true, restart_needed: true });
+      expect(r.note).toContain('op-gateway/scripts/gateway-up.sh main');
+      expect(r.log.join('\n')).toContain('op-gate');
+    });
+
     it('still runs when the gateway has never reported (a first add on an older install)', async () => {
       fakeScript({ code: 0, output: '' }, () => writeStatus([{ id: V3, name: 'new-vault' }]));
       data(await run('op-gateway-add-vault', { instance: 'main', vault: V3, server: 'srv' }));

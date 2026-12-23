@@ -40,6 +40,7 @@ import { readStatus, UUID_RE } from '../../modules/op-gateway/status.js';
 import {
   checkVaultArg,
   EXIT_NO_OP_SESSION,
+  EXIT_RESTART_NEEDED,
   findServedVault,
   runSetVaults,
   servedVaults,
@@ -506,6 +507,21 @@ async function changeVaults(action: 'add' | 'remove', args: Record<string, unkno
       `nothing was changed: 1Password's op is not signed in for the NanoClaw host, and minting the token needs it. ` +
         `From a shell where you are signed in (eval $(op signin --account <account>)), run: ${shellCommand(run)}`,
     );
+  }
+  if (result.code === EXIT_RESTART_NEEDED) {
+    // Waiting would only time out: the gateway reads with its old agent until recreated.
+    return {
+      instance: instance.name,
+      changed: true,
+      action,
+      restart_needed: true,
+      vaults: servedVaults(instance).vaults,
+      log: result.output.split('\n').slice(-12),
+      note:
+        `The token was replaced, but the running gateway still uses its earlier OneCLI agent, so the change is not in effect yet` +
+        (action === 'remove' ? ` and vault ${vault} is still readable` : '') +
+        `. Run on the host: op-gateway/scripts/gateway-up.sh ${instance.name}, then remove the old agent as the log says.`,
+    };
   }
   if (result.code !== 0) {
     throw new Error(`set-vaults.sh failed (exit ${result.code}):\n${result.output.split('\n').slice(-15).join('\n')}`);

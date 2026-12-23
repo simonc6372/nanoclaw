@@ -5,6 +5,22 @@ Semver applies. A major bump means existing installs need a manual step, such as
 non-backward-compatible DB migration, a renamed `ncl op-gateway` verb, or a changed
 registry or override layout. A minor bump adds a capability. A patch is a fix or docs.
 
+## v0.3.2 (2026-12-23)
+
+Two fixes to changing an instance's vaults. No manual step.
+
+- Token cleanup no longer deletes another instance's tokens. `--revoke-old` matched on the
+  prefix `op-gateway-<n>-`, so changing `main` also deleted `main-2`'s tokens. It now takes
+  only `op-gateway-<n>-YYYYMMDD` and `op-gateway-<n>-YYYYMMDD-N`.
+- A change that needs the gateway recreated says so. When the gateway runs as a OneCLI agent
+  not named `op-gateway-<n>` (installs from before that name), the first `add-vault` or
+  `remove-vault` created that agent and a new `proxy.env`, while the running gateway kept the
+  old agent until `gateway-up.sh` and nothing said so. `connect-token.sh` now prints a NOTICE
+  naming the agent still in use and what to clean up. `set-vaults.sh` exits 75, which it also
+  does when no gateway was ever started. `ncl` returns `restart_needed: true` with the command,
+  instead of waiting 30 s and blaming the gateway. A plain rotation on a gateway that already
+  uses `op-gateway-<n>` no longer tells you to run `gateway-up.sh`.
+
 ## v0.3.1 (2026-12-23)
 
 Fixes v0.3.0's vault report, which never worked on a real install. Rebuild op-gateway

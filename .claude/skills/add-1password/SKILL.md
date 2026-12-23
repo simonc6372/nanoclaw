@@ -323,6 +323,8 @@ and `grant` checks against that report. `add-vault` and `remove-vault` mint a re
 token, swap it into OneCLI and delete the earlier token (`op-gateway/scripts/set-vaults.sh`).
 Minting needs an `op` session, which the host service does not have: from the host
 they stop before changing anything and print the command to run from your signed-in shell.
+On an install whose gateway runs as an older-named OneCLI agent, the first change exits 75
+(`restart_needed`): run `op-gateway/scripts/gateway-up.sh <n>`, then delete the old agent.
 
 `attach` adds the block in `op-gateway/agent-instructions.md` to the group's
 `instructions.prepend.md`, and `detach` removes it; groups that are not attached never see
