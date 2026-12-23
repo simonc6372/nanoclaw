@@ -446,12 +446,31 @@ func statusVaults(t *testing.T, g *gate) []any {
 	return v
 }
 
+// fakeConnect answers GET /v1/vaults from vaults.json, and 500 while it is absent.
+func fakeConnect(t *testing.T) (host, vaultsPath string) {
+	t.Helper()
+	vaultsPath = filepath.Join(t.TempDir(), "vaults.json")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/vaults" || r.Header.Get("Authorization") != "Bearer gateway-managed" {
+			t.Errorf("unexpected request to Connect: %s %s", r.Method, r.URL.Path)
+		}
+		raw, err := os.ReadFile(vaultsPath)
+		if err != nil {
+			http.Error(w, "unavailable", http.StatusInternalServerError)
+			return
+		}
+		w.Write(raw)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, vaultsPath
+}
+
 // The token is the source of truth for which vaults an instance serves: the
-// gateway reports what `op vault list` returns, sorted by id, and keeps the
+// gateway reports what Connect's vault list returns, sorted by id, and keeps the
 // previous answer when a listing fails.
 func TestStatusReportsTheVaultsTheTokenCanRead(t *testing.T) {
-	gt := startGate(t, fixturePolicy(t), "OP_GATEWAY_VAULT_INTERVAL=100ms")
-	vaultsPath := filepath.Join(gt.fakeOpDir, "vaults.json")
+	host, vaultsPath := fakeConnect(t)
+	gt := startGate(t, fixturePolicy(t), "OP_GATEWAY_VAULT_INTERVAL=100ms", "OP_CONNECT_HOST="+host, "OP_CONNECT_TOKEN=gateway-managed")
 	writeFile(t, vaultsPath, `[{"id":"vvvvvvvvvvvvvvvvvvvvvvvvv2","name":"other-vault"},{"id":"vvvvvvvvvvvvvvvvvvvvvvvvv1","name":"team-vault"}]`)
 	eventually(t, 5*time.Second, "vaults in status", func() bool { return len(statusVaults(t, gt)) == 2 })
 	got := statusVaults(t, gt)
@@ -473,6 +492,15 @@ func TestStatusReportsTheVaultsTheTokenCanRead(t *testing.T) {
 		t.Fatalf("a failed listing changed the report: %v", v)
 	}
 
+	// So does an answer that is not a list.
+	for _, bad := range []string{`null`, `{"message":"no"}`} {
+		writeFile(t, vaultsPath, bad)
+		time.Sleep(300 * time.Millisecond)
+		if v := statusVaults(t, gt); len(v) != 1 {
+			t.Fatalf("answer %s changed the report: %v", bad, v)
+		}
+	}
+
 	// A token that reads nothing is reported as an empty list, not as silence.
 	writeFile(t, vaultsPath, `[]`)
 	eventually(t, 5*time.Second, "empty list in status", func() bool {
@@ -481,12 +509,13 @@ func TestStatusReportsTheVaultsTheTokenCanRead(t *testing.T) {
 	})
 }
 
-// A gateway whose op cannot list vaults omits the key rather than reporting [].
+// A gateway that cannot list vaults omits the key rather than reporting [].
 func TestStatusOmitsVaultsUntilAListingSucceeds(t *testing.T) {
-	g := startGate(t, fixturePolicy(t), "OP_GATEWAY_VAULT_INTERVAL=100ms")
+	host, _ := fakeConnect(t)
+	g := startGate(t, fixturePolicy(t), "OP_GATEWAY_VAULT_INTERVAL=100ms", "OP_CONNECT_HOST="+host, "OP_CONNECT_TOKEN=gateway-managed")
 	time.Sleep(400 * time.Millisecond)
 	if _, ok := readStatus(t, g)["vaults"]; ok {
-		t.Fatal("status reported vaults although op vault list failed")
+		t.Fatal("status reported vaults although every listing failed")
 	}
 }
 

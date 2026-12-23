@@ -192,7 +192,7 @@ has expired); recording again re-arms it.
 ### Changing an instance's vaults
 
 An instance serves exactly the vaults its Connect token can read, and a token's vaults are
-fixed when it is minted. op-gateway runs `op vault list` every `OP_GATEWAY_VAULT_INTERVAL`
+fixed when it is minted. op-gateway asks Connect (`GET /v1/vaults`) every `OP_GATEWAY_VAULT_INTERVAL`
 (10 s) and writes the result to `status.json` (`vaults`: id and name, sorted by id; the key is
 absent until a listing has succeeded). `grant` checks against that report, so there is no
 second list to keep in step with the token. `ncl op-gateway vaults` shows it.

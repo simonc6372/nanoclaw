@@ -96,7 +96,7 @@ is enforced by 1Password and is the **hard** per-instance boundary. Put groups t
 never share a vault on different instances.
 
 **What an instance serves is what its token can read.** NanoClaw keeps no list of an
-instance's vaults. op-gateway runs `op vault list` through the same token and writes the
+instance's vaults. op-gateway asks Connect for them with the same token and writes the
 result to its status file; `ncl op-gateway grant` refuses a vault that is not in it. That
 check only gives an early, readable error: it is not a boundary, because the token is. So
 there is no second list to drift from the token, and widening an instance is a change of

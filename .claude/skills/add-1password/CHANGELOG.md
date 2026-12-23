@@ -5,6 +5,15 @@ Semver applies. A major bump means existing installs need a manual step, such as
 non-backward-compatible DB migration, a renamed `ncl op-gateway` verb, or a changed
 registry or override layout. A minor bump adds a capability. A patch is a fix or docs.
 
+## v0.3.1 (2026-12-23)
+
+Fixes v0.3.0's vault report, which never worked on a real install. Rebuild op-gateway
+(`op-gateway/scripts/gateway-up.sh <n>`) after re-applying the skill.
+
+- op-gateway lists its vaults with Connect's `GET /v1/vaults`. It used `op vault list`, which
+  refuses to run against a Connect server, so `status.json` never had `vaults` and `grant`
+  stayed on the registry's list. The tests' fake `op` now refuses it too.
+
 ## v0.3.0 (2026-12-23)
 
 An instance now serves exactly the vaults its Connect token can read, and `ncl` can change
