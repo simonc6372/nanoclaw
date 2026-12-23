@@ -5,6 +5,16 @@ Semver applies. A major bump means existing installs need a manual step, such as
 non-backward-compatible DB migration, a renamed `ncl op-gateway` verb, or a changed
 registry or override layout. A minor bump adds a capability. A patch is a fix or docs.
 
+## v0.1.1 (2026-12-23)
+
+Docs only.
+
+- `references/trust-boundaries.md` covers the components, the credential flows, the layers
+  between a group and a vault, and a threat table mapped to the acceptance checks. It states
+  how granted values relax `docs/SECURITY.md` §4.
+- Both SKILL.md files now open with a warning that links to the doc.
+- A docs test checks the links, and checks that every acceptance check the doc cites exists.
+
 ## v0.1.0 (2026-12-23)
 
 First tagged version, based on NanoClaw v2026.12.0-beta.1.

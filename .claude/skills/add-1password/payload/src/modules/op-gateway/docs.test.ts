@@ -177,6 +177,40 @@ describe('REMOVE.md', () => {
   });
 });
 
+describe('trust boundaries doc', () => {
+  const skills = path.resolve(__dirname, '../../../.claude/skills');
+  const md = (f: string) => fs.readFileSync(path.join(skills, f), 'utf8');
+  const doc = md('add-1password/references/trust-boundaries.md');
+
+  it('is linked from both skills, ahead of any step', () => {
+    for (const f of ['add-1password/SKILL.md', 'add-1password-instance/SKILL.md']) {
+      const skill = md(f);
+      const link = skill.indexOf('references/trust-boundaries.md)');
+      expect(link, f).toBeGreaterThan(0);
+      expect(link, f).toBeLessThan(skill.indexOf('\n## '));
+    }
+  });
+
+  it('states the deviation from SECURITY.md §4', () => {
+    expect(doc).toContain('docs/SECURITY.md');
+    expect(doc).toMatch(/plaintext/);
+  });
+
+  it('only cites acceptance checks that exist', () => {
+    const script = read('acceptance/run.sh');
+    const checks = new Set([...script.matchAll(/^check (\S+) /gm)].map((m) => m[1]));
+    const cited = [...doc.matchAll(/`([a-z]+(?:-[a-z0-9*]+)+)`/g)]
+      .map((m) => m[1])
+      .filter((c) => /^(control|pids|isolation|revoke|rename|regrant|connect|unattached|audit|no-leak)-/.test(c));
+    expect(cited.length).toBeGreaterThan(10);
+    for (const c of cited) {
+      const re = new RegExp(`^${c.replace(/\*/g, '.*')}$`);
+      const known = [...checks].some((k) => re.test(k));
+      expect(known, c).toBe(true);
+    }
+  });
+});
+
 describe('ensure_ca in scripts/lib.sh', () => {
   const PEM = '-----BEGIN CERTIFICATE-----\nMIIfake\n-----END CERTIFICATE-----\n';
 
