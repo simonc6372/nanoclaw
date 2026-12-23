@@ -5,6 +5,17 @@ Semver applies. A major bump means existing installs need a manual step, such as
 non-backward-compatible DB migration, a renamed `ncl op-gateway` verb, or a changed
 registry or override layout. A minor bump adds a capability. A patch is a fix or docs.
 
+## v0.2.0 (2026-12-23)
+
+Adds an operator-only view across groups. Existing installs need no manual step: re-apply the skill and restart the host.
+
+- `ncl op-gateway list --all` lists every live grant on the install (`pending`, `active`,
+  `name_changed`, `needs_regrant`), with the group's id and name, and every attachment.
+- `--vault <uuid|name>`, `--item <uuid|name|op://vault/item[/field]>` and `--instance <name>`
+  narrow the list, and combine. Matching covers UUIDs, the resolved names, a renamed item's
+  current names, and the reference as typed. A field reference also matches whole-item grants.
+- Agents get a refusal for any of these options, at every `cli_scope`. Plain `list --group` is unchanged.
+
 ## v0.1.1 (2026-12-23)
 
 Docs only.

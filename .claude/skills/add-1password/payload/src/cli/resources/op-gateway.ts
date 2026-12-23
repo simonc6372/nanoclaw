@@ -24,8 +24,9 @@ import crypto from 'crypto';
 import { TIMEZONE } from '../../config.js';
 import type { AdditionalMountConfig } from '../../container-config.js';
 import type { OpGatewayInstance } from '../../modules/op-gateway/instances.js';
+import { getAgentGroup } from '../../db/agent-groups.js';
 import { getContainerConfig, updateContainerConfigJson } from '../../db/container-configs.js';
-import { findInstance, getInstance, removeInstance } from '../../modules/op-gateway/instances.js';
+import { findInstance, getInstance, loadInstances, removeInstance } from '../../modules/op-gateway/instances.js';
 import { installInstructions, removeInstructions } from '../../modules/op-gateway/instructions.js';
 import { releaseAttachment, unregisteredWarning } from '../../modules/op-gateway/lifecycle.js';
 import { oneCliSecrets } from '../../modules/op-gateway/onecli.js';
@@ -42,6 +43,8 @@ import {
   insertAttachment,
   insertGrant,
   isLive,
+  listAllAttachments,
+  listAllGrants,
   listAttachments,
   listGroupGrants,
   setConnectToken,
@@ -151,7 +154,11 @@ async function detach(args: Record<string, unknown>) {
   };
 }
 
-async function list(args: Record<string, unknown>) {
+/** The cross-group options of list; any of them makes it the operator's install-wide view. */
+const LIST_FILTERS = ['all', 'vault', 'item', 'instance'] as const;
+
+async function list(args: Record<string, unknown>, ctx: CallerContext) {
+  if (LIST_FILTERS.some((k) => args[k] !== undefined && args[k] !== false)) return listAll(args, ctx);
   const groupId = requireGroup(args);
   const a = await getAttachment(groupId);
   const instance = a ? findInstance(a.instance_name) : undefined;
@@ -168,6 +175,81 @@ async function list(args: Record<string, unknown>) {
         }
       : null,
   };
+}
+
+function optString(args: Record<string, unknown>, key: string): string | undefined {
+  const v = args[key];
+  if (v === undefined) return undefined;
+  if (typeof v !== 'string' || !v) throw new Error(`--${key} needs a value`);
+  return v;
+}
+
+/** A vault or item as a grant names it: its UUID, the names it was granted under, its current names. */
+function names(uuid: string | null, granted: string | null, renamed: string | undefined, typed: string): string[] {
+  return [uuid, granted, renamed, typed].filter((s): s is string => !!s);
+}
+
+/**
+ * Every live grant on the install, across groups, narrowed by --vault, --item
+ * and --instance. Operator-only: it shows which items other groups hold.
+ * Matches on UUIDs, the names a grant was resolved to, the current names of a
+ * renamed item, and the reference as typed, so a pending grant by name still
+ * matches. `--item op://<vault>/<item>/<field>` also matches whole-item grants,
+ * which cover that field.
+ */
+async function listAll(args: Record<string, unknown>, ctx: CallerContext) {
+  if (ctx.caller !== 'host') {
+    throw new Error('list --all, --vault, --item and --instance show every group, so they are operator-only');
+  }
+  if (args.group !== undefined) throw new Error('--group cannot be combined with --all, --vault, --item or --instance');
+  const instanceName = optString(args, 'instance');
+  const vault = optString(args, 'vault');
+  const itemArg = optString(args, 'item');
+  const item = itemArg?.startsWith('op://')
+    ? parseGrantRef(itemArg)
+    : itemArg
+      ? { vault: null, item: itemArg, field: null }
+      : undefined;
+  if (instanceName) getInstance(instanceName);
+
+  const instances = loadInstances().filter((i) => !instanceName || i.name === instanceName);
+  const statuses = new Map(instances.map((i) => [i.name, readStatus(i)] as const));
+  for (const i of instances) await syncInstance(i, statuses.get(i.name));
+
+  const groupNames = new Map<string, string | null>();
+  const groupName = async (id: string) => {
+    if (!groupNames.has(id)) groupNames.set(id, (await getAgentGroup(id))?.name ?? null);
+    return groupNames.get(id)!;
+  };
+
+  const grants = [];
+  for (const g of await listAllGrants()) {
+    if (!isLive(g) || (instanceName && g.instance_name !== instanceName)) continue;
+    const view = grantView(g, statuses.get(g.instance_name)?.grants.get(g.id));
+    const typed = parseGrantRef(g.ref);
+    const vaults = names(g.vault_uuid, g.vault_name, view.renamed_to?.vault_name ?? undefined, typed.vault);
+    const items = names(g.item_uuid, g.item_title, view.renamed_to?.item_title ?? undefined, typed.item);
+    if (vault && !vaults.includes(vault)) continue;
+    if (item) {
+      if (item.vault && !vaults.includes(item.vault)) continue;
+      if (!items.includes(item.item)) continue;
+      if (item.field && g.field !== null && g.field !== item.field) continue;
+    }
+    grants.push({ agent_group_id: g.agent_group_id, agent_group_name: await groupName(g.agent_group_id), ...view });
+  }
+
+  const attachments = [];
+  for (const a of await listAllAttachments()) {
+    if (instanceName && a.instance_name !== instanceName) continue;
+    attachments.push({
+      agent_group_id: a.agent_group_id,
+      agent_group_name: await groupName(a.agent_group_id),
+      instance: a.instance_name,
+      hostname: findInstance(a.instance_name)?.hostname ?? null,
+      created_at: a.created_at,
+    });
+  }
+  return { grants, attachments };
 }
 
 /**
@@ -518,13 +600,20 @@ registerResource({
     list: {
       access: 'open',
       description:
-        "Show a group's op-gateway attachment and grants, with each grant's field (if limited to one) and state (name_changed and needs_regrant flag drift in 1Password). Use --group.",
-      examples: ['ncl op-gateway list --group <group-id>'],
+        "Show a group's op-gateway attachment and grants, with each grant's field (if limited to one) and state (name_changed and needs_regrant flag drift in 1Password). Use --group. " +
+        "Operator only: --all shows every group's live grants and attachments; --vault <uuid|name>, --item <uuid|name|op://vault/item[/field]> and --instance <name> narrow it to who can read what.",
+      examples: [
+        'ncl op-gateway list --group <group-id>',
+        'ncl op-gateway list --all',
+        'ncl op-gateway list --vault team-vault',
+        'ncl op-gateway list --item op://team-vault/postgres/password',
+      ],
       handler: list,
     },
   },
 });
 
 // An agent may use `ncl op-gateway` at cli_scope group: list is open (its own
-// group only); the write verbs are approval-gated or operator-only.
+// group only, and its cross-group options refuse agents); the write verbs are
+// approval-gated or operator-only.
 GROUP_SCOPE_RESOURCES.add('op-gateway');

@@ -95,6 +95,16 @@ export async function listInstanceGrants(instanceName: string): Promise<Grant[]>
   );
 }
 
+/** Every grant on the install, for the operator's cross-group `list --all`. */
+export async function listAllGrants(): Promise<Grant[]> {
+  return getDb().all<Grant>('SELECT * FROM secret_grants ORDER BY agent_group_id, created_at, id');
+}
+
+/** Every attachment on the install, for the operator's cross-group `list --all`. */
+export async function listAllAttachments(): Promise<Attachment[]> {
+  return getDb().all<Attachment>('SELECT * FROM op_gateway_attachments ORDER BY agent_group_id');
+}
+
 export async function insertGrant(g: Grant): Promise<void> {
   await getDb().run(
     `INSERT INTO secret_grants (id, agent_group_id, instance_name, ref, vault_uuid, item_uuid, field, vault_name,

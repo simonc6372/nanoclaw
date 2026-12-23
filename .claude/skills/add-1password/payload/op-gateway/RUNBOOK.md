@@ -226,6 +226,23 @@ Each grant has a `state`:
 `attachment: null` means the group is not attached, so its agent has no shim and no
 bearer.
 
+### `ncl op-gateway list --all` (and `--vault`, `--item`, `--instance`)
+
+Operator only (refused for every agent, whatever its `cli_scope`), because it shows which
+items other groups hold. It lists every *live* grant (`pending`, `active`, `name_changed`,
+`needs_regrant`) on the install with its `agent_group_id` and `agent_group_name`, plus every
+attachment. The filters combine:
+
+- `--vault <uuid|name>` and `--item <uuid|name>` match a grant's UUIDs, the names it was
+  resolved to, a renamed item's current names, and the reference as typed (so a `pending`
+  grant by name matches too). Names match exactly.
+- `--item op://<vault>/<item>[/<field>]` also checks the vault; with a field it returns that
+  field's grants and the whole-item grants that cover it.
+- `--instance <name>` narrows grants and attachments to one instance.
+
+This reports who *can* read, from the grants. Who *did* read is in the audit lines below.
+An item UUID alone is enough: each row carries the vault it was resolved in.
+
 ### `data/op-gateway-<n>/state/status.json`
 
 Written by op-gateway only. `load.ok` is `false`, with `load.error`, when the policy
