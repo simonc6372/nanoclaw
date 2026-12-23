@@ -308,6 +308,8 @@ ncl op-gateway attach --group <id> --instance <n>        # bearer in OneCLI, shi
 ncl groups restart --id <id>                          # the container picks up the shim and instructions
 ncl op-gateway grant op://<vault>/<item>[/<field>] --group <id>
 ncl op-gateway list --group <id>                         # state should become active
+ncl op-gateway list --all                                # operator: every group's grants and attachments
+ncl op-gateway list --item op://<vault>/<item>[/<field>] # operator: which groups can read it
 ```
 
 `attach` adds the block in `op-gateway/agent-instructions.md` to the group's

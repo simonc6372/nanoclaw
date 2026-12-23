@@ -807,6 +807,113 @@ describe('ncl groups delete on an attached group', () => {
   });
 });
 
+describe('ncl op-gateway list --all and its filters (operator only)', () => {
+  beforeEach(() => {
+    process.env.OP_GATEWAY_STATUS_WAIT_MS = '1500';
+  });
+  afterEach(() => {
+    stopGate?.();
+    stopGate = undefined;
+    delete process.env.OP_GATEWAY_STATUS_WAIT_MS;
+  });
+
+  const FIELD_REF = 'op://team-vault/postgres/password';
+  const MISSING_REF = 'op://team-vault/redis';
+  const PENDING_REF = 'op://team-vault/mysql';
+  let answers: Record<string, Record<string, unknown> | 'silent'>;
+
+  /** alpha holds postgres by UUID; beta holds its password field by name, a missing item and a pending one. */
+  async function seed() {
+    answers = {
+      [UUID_REF]: FIXTURE_GRANT,
+      [FIELD_REF]: FIXTURE_GRANT,
+      [MISSING_REF]: { state: 'not_found', vault_uuid: null, item_uuid: null, vault_name: null, item_title: null },
+      [PENDING_REF]: 'silent',
+    };
+    stopGate = fakeOpGateway((ref) => answers[ref] ?? 'silent');
+    for (const g of [GID, OTHER]) data(await run('op-gateway-attach', { group: g, instance: 'main' }));
+    data(await run('op-gateway-grant', { group: GID, id: UUID_REF }));
+    data(await run('op-gateway-grant', { group: OTHER, id: FIELD_REF }));
+    data(await run('op-gateway-grant', { group: OTHER, id: MISSING_REF }));
+    process.env.OP_GATEWAY_STATUS_WAIT_MS = '0';
+    data(await run('op-gateway-grant', { group: OTHER, id: PENDING_REF }));
+  }
+
+  type Row = { agent_group_id: string; agent_group_name: string | null; ref: string; state: string };
+  const rows = async (args: Record<string, unknown>) =>
+    data<{ grants: Row[] }>(await run('op-gateway-list', args)).grants.map((g) => `${g.agent_group_id} ${g.ref}`);
+
+  it('--all shows every live grant, with group names, and every attachment', async () => {
+    await seed();
+    const res = data<{ grants: Row[]; attachments: Array<Record<string, unknown>> }>(
+      await run('op-gateway-list', { all: true }),
+    );
+    expect(res.grants.map((g) => [g.agent_group_id, g.agent_group_name, g.ref, g.state])).toEqual([
+      [GID, GID, UUID_REF, 'active'],
+      [OTHER, OTHER, FIELD_REF, 'active'],
+      [OTHER, OTHER, PENDING_REF, 'pending'],
+    ]);
+    expect(res.attachments).toEqual([
+      expect.objectContaining({ agent_group_id: GID, agent_group_name: GID, instance: 'main', hostname: 'op-gateway' }),
+      expect.objectContaining({ agent_group_id: OTHER, instance: 'main' }),
+    ]);
+    expect(JSON.stringify(res)).not.toContain(readPolicy().groups[GID].bearer_sha256);
+  });
+
+  it('--vault matches by UUID or name, including pending grants by name', async () => {
+    await seed();
+    const all = [`${GID} ${UUID_REF}`, `${OTHER} ${FIELD_REF}`, `${OTHER} ${PENDING_REF}`];
+    expect(await rows({ vault: 'team-vault' })).toEqual(all);
+    expect(await rows({ vault: VAULT_UUID })).toEqual([`${GID} ${UUID_REF}`, `${OTHER} ${FIELD_REF}`]);
+    expect(await rows({ vault: 'other-vault' })).toEqual([]);
+  });
+
+  it('--item finds the item from its UUID alone, with the vault each grant records', async () => {
+    await seed();
+    const res = data<{ grants: Array<Record<string, unknown>> }>(await run('op-gateway-list', { item: ITEM_UUID }));
+    expect(res.grants).toEqual([
+      expect.objectContaining({ agent_group_id: GID, vault_uuid: VAULT_UUID, vault_name: 'team-vault', field: null }),
+      expect.objectContaining({ agent_group_id: OTHER, vault_uuid: VAULT_UUID, field: 'password' }),
+    ]);
+    expect(await rows({ item: 'postgres' })).toEqual([`${GID} ${UUID_REF}`, `${OTHER} ${FIELD_REF}`]);
+    expect(await rows({ item: 'mysql' })).toEqual([`${OTHER} ${PENDING_REF}`]);
+  });
+
+  it('--item op://… narrows by vault, and a field also matches whole-item grants', async () => {
+    await seed();
+    expect(await rows({ item: FIELD_REF })).toEqual([`${GID} ${UUID_REF}`, `${OTHER} ${FIELD_REF}`]);
+    expect(await rows({ item: 'op://team-vault/postgres/username' })).toEqual([`${GID} ${UUID_REF}`]);
+    expect(await rows({ item: `op://${VAULT_UUID}/${ITEM_UUID}` })).toEqual([
+      `${GID} ${UUID_REF}`,
+      `${OTHER} ${FIELD_REF}`,
+    ]);
+    expect(await rows({ item: 'op://other-vault/postgres' })).toEqual([]);
+  });
+
+  it('matches a renamed item by its new name as well as its old one', async () => {
+    await seed();
+    answers[UUID_REF] = { ...FIXTURE_GRANT, state: 'name_changed', item_title: 'postgres-main' };
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await rows({ item: 'postgres-main' })).toEqual([`${GID} ${UUID_REF}`]);
+    expect(await rows({ item: 'postgres' })).toEqual([`${GID} ${UUID_REF}`, `${OTHER} ${FIELD_REF}`]);
+  });
+
+  it('--instance narrows to one instance and refuses an unknown one', async () => {
+    await seed();
+    expect(await rows({ instance: 'main' })).toHaveLength(3);
+    expect(errorOf(await run('op-gateway-list', { instance: 'nope' })).message).toMatch(/nope/);
+  });
+
+  it('refuses agents, even for their own group, and refuses --group with --all', async () => {
+    await seed();
+    for (const args of [{ all: true }, { vault: 'team-vault' }, { item: ITEM_UUID }, { instance: 'main' }]) {
+      expect(errorOf(await run('op-gateway-list', args, agent)).message).toMatch(/operator-only/);
+    }
+    expect(data<{ grants: unknown[] }>(await run('op-gateway-list', {}, agent)).grants).toHaveLength(1);
+    expect(errorOf(await run('op-gateway-list', { all: true, group: GID })).message).toMatch(/--group cannot/);
+  });
+});
+
 describe('ncl op-gateway remove-instance', () => {
   const SPARE = { ...MAIN, name: 'spare', hostname: 'op-gateway-spare' };
 

@@ -145,6 +145,9 @@ by UUID, name or both; a grant naming any other vault is refused.
 ncl op-gateway attach --group <id> --instance <n>   # bearer in OneCLI, shim mount, policy
 ncl op-gateway grant op://<vault>/<item>[/<field>] --group <id> # by UUID or name; waits up to 5s
 ncl op-gateway list --group <id>                      # grants, state, UUIDs, instance
+ncl op-gateway list --all                             # operator only: every group's live grants and attachments
+ncl op-gateway list --vault <uuid|name>               # operator only: who can read from that vault
+ncl op-gateway list --item <uuid|name|op://ref>       # operator only: who can read that item (or field)
 ncl op-gateway revoke <grant id | ref> --group <id>
 ncl op-gateway detach --group <id>                    # also removes all its grants
 ncl op-gateway rotate-bearer --group <id>             # new bearer; old one dead at once, no restart
